@@ -1071,12 +1071,20 @@ const yarnsPage = createYarnsPage({
 const LONG_PRESS_MS = 500
 const DRAG_THRESHOLD = 8
 
-/** The palette slot whose button is under clientY (clamped to the first and last shown). */
+/** The palette slot whose button is nearest clientY (gaps and the ends included). */
 const slotAtY = (clientY: number) => {
-  const tops = paletteBtns.slice(0, colors).map((b) => b.getBoundingClientRect())
-  if (clientY < tops[0].top) return 0
-  const i = tops.findIndex((r) => clientY >= r.top && clientY < r.bottom)
-  return i === -1 ? tops.length - 1 : i
+  // where the buttons rest (offsets), not where they are drawn: a sliding one is still moving
+  const parentTop = paletteBtns[0].offsetParent?.getBoundingClientRect().top ?? 0
+  let nearest = 0
+  let best = Number.POSITIVE_INFINITY
+  paletteBtns.slice(0, colors).forEach((b, i) => {
+    const d = Math.abs(clientY - (parentTop + b.offsetTop + b.offsetHeight / 2))
+    if (d < best) {
+      best = d
+      nearest = i
+    }
+  })
+  return nearest
 }
 
 // --- number of colors (2..4): fewer colors hide the last slots (chosen in the yarns and import views)
