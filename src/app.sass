@@ -1260,14 +1260,13 @@ $rail-width: 64px
     padding: 16px 20px
   // a catalog yarn dragged: every pattern color can take it, the one under the pointer will
   .yarnTiles.dropping .yarnTile
-    outline: 2px dashed #38ee88
+    outline: 1px dashed #777
     outline-offset: 3px
     &.dropUse
-      outline-style: solid
-      outline-width: 3px
-      transform: scale(1.05)
+      outline: 1px solid #fafafa
+      transform: translateY(-3px)
   .yarnTile
-    transition: transform 0.1s
+    transition: transform 0.12s
   // the selected yarn on the pattern: Position, Use as color / Swap with
   .yarnSlots
     margin: 14px 0 4px
@@ -1337,9 +1336,9 @@ $rail-width: 64px
       outline-offset: 2px
     // the pattern yarn being dragged: the place it would go
     &.dragSource
-      opacity: 0.35
-      outline: 2px dashed #fafafa
-      outline-offset: 2px
+      opacity: 0.3
+      outline: 1px dashed #888
+      outline-offset: 3px
   .yarnEdit
     flex: none
     width: 360px

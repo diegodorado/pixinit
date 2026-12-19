@@ -15,6 +15,9 @@ import { KnitRenderer } from './knit-render.ts'
 import { DEFAULT_ASPECT, DEFAULT_CATALOG, normalizeColor, sortByHue } from './pattern.ts'
 import { $, clamp } from './util.ts'
 
+/** How long a pattern yarn takes to slide to its new place while another is dragged. */
+const SLIDE_MS = 160
+
 /** Stitches across the knitted swatch of the selected yarn. */
 const SWATCH_STITCHES = 28
 
@@ -250,13 +253,25 @@ export function createYarnsPage(app: YarnsHost) {
   let order: number[] = []
   const tileOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.yarnTile')
   const usedTiles = () => [...used.querySelectorAll<HTMLElement>('.yarnTile')]
-  /** The tiles in `order`, each numbered by where it would be. */
+  /** The tiles in `order`, each numbered by where it would be, sliding there from where it was. */
   const showOrder = () => {
-    for (const t of usedTiles()) {
+    const tiles = usedTiles()
+    const before = tiles.map((t) => t.getBoundingClientRect())
+    for (const t of tiles) {
       const at = order.indexOf(Number(t.dataset.slot))
       t.style.order = `${at}`
       t.querySelector('.label > span')!.textContent = `${at + 1} · ${t.dataset.yarn}`
     }
+    tiles.forEach((t, i) => {
+      const after = t.getBoundingClientRect()
+      const dx = before[i].left - after.left
+      const dy = before[i].top - after.top
+      if (dx || dy)
+        t.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], {
+          duration: SLIDE_MS,
+          easing: 'ease-out',
+        })
+    })
   }
   const endDrag = () => {
     dragging = null
@@ -289,7 +304,8 @@ export function createYarnsPage(app: YarnsHost) {
     const target = tileOf(e)
     if ('slot' in dragging) {
       e.dataTransfer!.dropEffect = 'move'
-      if (target?.dataset.slot === undefined) return
+      // a tile still sliding past the pointer is not where it goes
+      if (target?.dataset.slot === undefined || target.getAnimations().length) return
       const over = Number(target.dataset.slot)
       if (over === dragging.slot) return
       // the dragged yarn takes the place of the one under the pointer, which makes room
