@@ -1,5 +1,7 @@
-// The size pane: width, height, stitch ratio and crop, with live preview. Everything is computed
-// from the pattern as it was when the pane opened, so going down and back up loses nothing.
+// The size pane: width, height, stitch ratio and crop, applied as they change. Everything is
+// computed from the pattern as it was when the pane opened, so going down and back up loses
+// nothing; closing it (its button, a press elsewhere, Escape, Enter) keeps the result as one undo
+// step.
 //
 // Crop cuts the edges of what you see. While an imported image is held it frames the image
 // (percent of it, lossless, the result is redrawn at width x height); otherwise it trims stitches
@@ -56,8 +58,6 @@ export function createSizePane<S>(app: SizeHost<S>) {
   const heightNumber = $<HTMLInputElement>('heightNumber')
   const aspectRange = $<HTMLInputElement>('aspectRange')
   const aspectNumber = $<HTMLInputElement>('aspectNumber')
-  const sizeOkBtn = $('sizeOkBtn')
-  const sizeCancelBtn = $('sizeCancelBtn')
 
   const SIDES = ['top', 'left', 'right', 'bottom'] as const
   /** Image crop: keep at least this percent of the image on each axis. */
@@ -171,7 +171,8 @@ export function createSizePane<S>(app: SizeHost<S>) {
     }
   }
 
-  const confirmSize = () => {
+  /** Close, keeping what changed as one undo step. */
+  const closeKeeping = () => {
     if (!sizeStart) return
     const start = sizeStart
     const cropChanged = app.held
@@ -183,14 +184,6 @@ export function createSizePane<S>(app: SizeHost<S>) {
     if (changed) {
       app.committed(start.before)
     }
-  }
-
-  const cancelSize = () => {
-    if (!sizeStart) return
-    if (app.held && sizeStart.imageCrop) app.held.crop = sizeStart.imageCrop
-    app.setCanvasSize(sizeStart.width, sizeStart.height, sizeStart)
-    app.setAspect(sizeStart.aspect)
-    closeSizePane()
   }
 
   // ---- listeners
@@ -213,16 +206,16 @@ export function createSizePane<S>(app: SizeHost<S>) {
   })
   sizeBtn.addEventListener('click', (e) => {
     e.stopPropagation()
-    if (sizeStart) cancelSize()
+    if (sizeStart) closeKeeping()
     else openSizePane()
   })
   sizePane.addEventListener('click', (e) => e.stopPropagation())
-  // a press anywhere else cancels, like Escape (caught first: some buttons keep their clicks to themselves)
+  // a press anywhere else closes it, like Escape (caught first: some buttons keep their clicks to themselves)
   document.addEventListener(
     'pointerdown',
     (e) => {
       const target = e.target as Node
-      if (sizeStart && !sizePane.contains(target) && !sizeBtn.contains(target)) cancelSize()
+      if (sizeStart && !sizePane.contains(target) && !sizeBtn.contains(target)) closeKeeping()
     },
     true,
   )
@@ -265,16 +258,14 @@ export function createSizePane<S>(app: SizeHost<S>) {
     n.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         n.dispatchEvent(new Event('change'))
-        confirmSize()
+        closeKeeping()
       }
     })
-  sizeOkBtn.addEventListener('click', confirmSize)
-  sizeCancelBtn.addEventListener('click', cancelSize)
 
   return {
     get isOpen() {
       return sizeStart !== null
     },
-    cancel: cancelSize,
+    close: closeKeeping,
   }
 }

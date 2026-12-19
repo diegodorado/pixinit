@@ -238,7 +238,7 @@ const commitDrawing = () => {
 const handleCanvasMouseDown = (ev: MouseEvent) => {
   if (ev.button !== 0 || spaceDown) return
   moveCursor(ev)
-  // no painting while resizing: cancel would throw the strokes away
+  // no painting while resizing (the press closed the pane first: this is the one after)
   if (sizePane.isOpen) return
   strokeBefore = snapshot()
   if (tool === 'fill') {
@@ -878,9 +878,9 @@ const updateSerialBtn = () => {
   updateViewButtons()
 }
 
-/** The size button: size, colors, stitch ratio. */
+/** The size button: size and stitch ratio. */
 const updatePatternInfo = () => {
-  sizeBtn.innerHTML = `<b>${width} × ${height}</b> <span class="dim">${colors} colors · ratio ${aspect}</span> <i class="las la-angle-down caret"></i>`
+  sizeBtn.innerHTML = `<b>${width}×${height}</b> <span class="dim">@${aspect}</span> <i class="las la-angle-down caret"></i>`
   sizeBtn.dataset.tooltip = 'Size, stitch ratio and crop'
 }
 
@@ -1549,7 +1549,7 @@ const init = () => {
     toggleBrushMenu(false)
     toggleExportMenu(false)
     // first Escape leaves the yarn editor, the next one closes the picker
-    if (sizePane.isOpen) sizePane.cancel()
+    if (sizePane.isOpen) sizePane.close()
     else picker.escape()
   })
   updateSerialBtn()
