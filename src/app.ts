@@ -658,7 +658,7 @@ const bindCanvas = () => {
 /** Built for Cloudflare: Share makes a short link (worker/index.ts); elsewhere the link is the pattern. */
 const SHORT_LINKS = import.meta.env.VITE_SHORT_LINKS === '1'
 
-/** The pattern, kept here between visits (the splash's Continue; on Cloudflare not in the address). */
+/** The pattern, kept here between visits (on Cloudflare not in the address). */
 const PATTERN_KEY = 'pattern'
 
 /** Set once the splash was left, for this tab: a reload goes straight back to the pattern. */
@@ -753,45 +753,28 @@ const loadKept = async () => {
 
 // --- the splash (splash.ts): the first thing a visit shows, once per tab
 
-/** The splash was opened from the bar's name (not on load): there is a pattern to go back to. */
-let splashFromBar = false
-
 const leaveSplash = () => sessionStorage.setItem(STARTED_KEY, '1')
 
-/** The bar's name: the splash again, with Continue to the pattern being drawn. */
-const showSplash = async () => {
+/** The bar's name: the splash again (Start drawing comes back to the pattern). */
+const showSplash = () => {
   closeThreadPicker()
-  splashFromBar = true
-  await saveStateNow()
-  splash.show(await keptPattern())
+  splash.show()
 }
 
 const splash = createSplash({
-  blank: () => {
-    leaveSplash()
-    // back from the bar's name: a new blank pattern (on a first visit the canvas already is one)
-    if (splashFromBar) newPattern()
-  },
+  // the pattern is already on the canvas (the one from last time, or a blank one)
+  draw: leaveSplash,
   // the splash stays until the import view opens (cancelling the picker comes back to it)
   photo: () => filepicker.click(),
-  gallery: () => {
-    leaveSplash()
-    toggleGallery(true)
-  },
-  continue: async () => {
-    leaveSplash()
-    // from the bar: the pattern is still on the canvas, with its undo
-    if (splashFromBar) return
-    await loadKept()
-    bindCanvas()
-  },
 })
 
-/** On load: a link's pattern; or, the first time in this tab, the splash; else the last pattern. */
+/** On load: a link's pattern, else the last one; the first time in this tab, the splash over it. */
 const start = async () => {
   if (await tryLoadState()) leaveSplash()
-  else if (sessionStorage.getItem(STARTED_KEY) || view !== 'draw') await loadKept()
-  else splash.show(await keptPattern())
+  else {
+    await loadKept()
+    if (!sessionStorage.getItem(STARTED_KEY) && view === 'draw') splash.show()
+  }
   bindCanvas()
 }
 
@@ -1473,7 +1456,7 @@ const init = () => {
   })
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
-    // the splash: a blank pattern
+    // the splash: Start drawing
     if (splash.isOpen) {
       splash.hide()
       leaveSplash()

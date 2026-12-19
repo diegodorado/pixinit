@@ -139,15 +139,9 @@
         <p class="tagline">(pixels i knit)</p>
         <p class="lead">Draw a pattern, see it knitted, send it to your knitting machine.</p>
         <div class="starts">
-          <button data-start="blank"><span class="visual grid"></span><b>Blank pattern</b><span>Start drawing on an empty canvas.</span></button>
-          <button data-start="photo"><span class="visual"><i class="las la-image"></i></span><b>From a photo</b><span>Turn a picture into stitches.</span></button>
-          <button data-start="gallery"><span class="visual"><i class="las la-images"></i></span><b>From the gallery</b><span>Start from sample pixel art.</span></button>
+          <button data-start="draw"><canvas data-art="heart"></canvas><b>Start drawing</b><span>Stitch by stitch, in up to 4 yarns.</span></button>
+          <button data-start="photo"><canvas data-art="face"></canvas><b>Pick a photo</b><span>Turn a picture into stitches.</span></button>
         </div>
-        <button id="splashContinue" class="continue" data-start="continue" hidden>
-          <canvas id="splashThumb"></canvas>
-          <span>Continue your last pattern <span id="splashContinueInfo" class="dim"></span></span>
-          <i class="las la-arrow-right"></i>
-        </button>
       </div>
     </div>
 

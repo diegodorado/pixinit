@@ -1,40 +1,103 @@
 // The welcome screen: what a visit shows first (once per tab, and not when a link opens a pattern),
-// with the ways to start: a blank pattern, a photo, the gallery, or the pattern from last time.
-import { type PatternState, toRgba } from './pattern.ts'
-import { $, getContext } from './util.ts'
+// with the two ways to start: drawing (the pattern from last time, or a blank one) or a photo.
+// Each is shown by a little pixel art, knitted.
+import { KnitRenderer } from './knit-render.ts'
+import { DEFAULT_ASPECT } from './pattern.ts'
+import { $ } from './util.ts'
 
 /** The ways to start, by the data-start of their buttons. */
 export interface SplashHost {
-  blank(): void
+  draw(): void
   photo(): void
-  gallery(): void
-  continue(): void
 }
 
-/** The last pattern's preview height, in CSS pixels. */
-const THUMB_HEIGHT = 48
+/** A pixel art: rows of characters, each a color of `colors` ('.' the background). */
+interface Art {
+  rows: string[]
+  colors: Record<string, string>
+}
+
+const BACKGROUND = '#1c1c1c'
+
+const HEART: Art = {
+  rows: [
+    '.RR...RR.', //
+    'RWWR.RRRR',
+    'RWRRRRRRR',
+    'RRRRRRRRR',
+    'RRRRRRRRR',
+    '.RRRRRRR.',
+    '..RRRRR..',
+    '...RRR...',
+    '....R....',
+  ],
+  colors: { R: '#e8323c', W: '#fafafa' },
+}
+
+const FACE: Art = {
+  rows: [
+    '..HHHHHH..', //
+    '.HHHHHHHH.',
+    'HHHHHHHHHH',
+    'HHSSSSSSHH',
+    'HSSSSSSSSH',
+    'HSSESSESSH',
+    'HSSESSESSH',
+    '.SCSSSSCS.',
+    '.SSMSSMSS.',
+    '..SSMMSS..',
+    '...SSSS...',
+  ],
+  colors: { H: '#7a4a28', S: '#f2c49b', E: '#111111', C: '#f08a8a', M: '#b8323c' },
+}
+
+/**
+ * One pixel of the art is this many stitches across and down: 3 × 2 stitches of 1 × 1.5 are a
+ * square, so the art keeps its shape knitted.
+ */
+const BLOCK_W = 3
+const BLOCK_H = 2
+
+/** Stitches across a picture. */
+const STITCHES = 60
+
+const rgb = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16))
+
+/** The art centered on a knitted background, `cols` × `rows` stitches. */
+const stitchesOf = (art: Art, cols: number, rows: number) => {
+  const image = new ImageData(cols, rows)
+  const background = rgb(BACKGROUND)
+  const x0 = Math.floor((cols - art.rows[0].length * BLOCK_W) / 2)
+  const y0 = Math.floor((rows - art.rows.length * BLOCK_H) / 2)
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      const ch =
+        y < y0 || x < x0 ? undefined : art.rows[Math.floor((y - y0) / BLOCK_H)]?.[Math.floor((x - x0) / BLOCK_W)]
+      const color = ch && ch !== '.' ? rgb(art.colors[ch]) : background
+      image.data.set([...color, 255], (y * cols + x) * 4)
+    }
+  return image
+}
 
 export function createSplash(app: SplashHost) {
   const el = $('splash')
-  const continueBtn = $('splashContinue')
-  const thumb = $<HTMLCanvasElement>('splashThumb')
-  const info = $('splashContinueInfo')
+  const pictures = [...el.querySelectorAll<HTMLCanvasElement>('canvas[data-art]')].map((canvas) => ({
+    knit: new KnitRenderer(canvas),
+    art: canvas.dataset.art === 'face' ? FACE : HEART,
+  }))
 
-  /** Show it, with Continue when there is a pattern from last time. */
-  const show = (kept: PatternState | null) => {
+  const drawPictures = () => {
+    for (const { knit, art } of pictures) {
+      const { clientWidth: w, clientHeight: h } = knit.canvas
+      if (!w || !h) continue
+      const rows = Math.round((STITCHES * h) / (w * DEFAULT_ASPECT))
+      knit.draw(stitchesOf(art, STITCHES, rows), w, h)
+    }
+  }
+
+  const show = () => {
     el.hidden = false
-    continueBtn.hidden = kept === null
-    if (!kept) return
-    info.textContent = `· ${kept.width} × ${kept.height}, ${kept.colors} colors`
-    // its stitches at their knitted shape
-    thumb.width = kept.width
-    thumb.height = kept.height
-    thumb.style.height = `${THUMB_HEIGHT}px`
-    thumb.style.width = `${Math.round((THUMB_HEIGHT * kept.width) / (kept.height * kept.aspect))}px`
-    const context = getContext(thumb)
-    const image = context.createImageData(kept.width, kept.height)
-    toRgba(kept.cells, kept.threads, image.data)
-    context.putImageData(image, 0, 0)
+    drawPictures()
   }
 
   const hide = () => {
@@ -46,11 +109,14 @@ export function createSplash(app: SplashHost) {
       | keyof SplashHost
       | undefined
     if (!start) return
-    // the page's click closes dropdowns: not the gallery this opens
+    // the page's click closes dropdowns
     e.stopPropagation()
     // a photo: the splash stays while the file is picked (the app hides it when the import opens)
     if (start !== 'photo') hide()
     app[start]()
+  })
+  window.addEventListener('resize', () => {
+    if (!el.hidden) drawPictures()
   })
 
   return {
