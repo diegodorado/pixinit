@@ -1328,13 +1328,15 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   let suppressClick = false
   let drag: {
+    startX: number
     startY: number
     at: number
     active: boolean
     before?: Snapshot
     /** The color under the pointer, while its place stays faded in the rail. */
     ghost?: HTMLElement
-    /** From the pointer to the ghost's top. */
+    /** From the pointer to the ghost's top left (it follows the pointer both ways). */
+    offsetX?: number
     offsetY?: number
   } | null = null
   btn.addEventListener('click', (e) => {
@@ -1353,7 +1355,7 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   })
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
-    drag = { startY: e.clientY, at: slot, active: false }
+    drag = { startX: e.clientX, startY: e.clientY, at: slot, active: false }
     btn.setPointerCapture(e.pointerId)
     if (e.pointerType !== 'mouse')
       timer = setTimeout(() => {
@@ -1385,8 +1387,10 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
       })
       document.body.append(ghost)
       drag.ghost = ghost
+      drag.offsetX = r.left - drag.startX
       drag.offsetY = r.top - drag.startY
     }
+    drag.ghost!.style.left = `${e.clientX + drag.offsetX!}px`
     drag.ghost!.style.top = `${e.clientY + drag.offsetY!}px`
     const to = slotAtY(e.clientY)
     if (to === drag.at) return
