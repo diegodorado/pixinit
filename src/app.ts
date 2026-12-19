@@ -14,6 +14,7 @@ import { createThreadPicker } from './thread-picker.ts'
 import { type Held, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
+import { createSplash } from './splash.ts'
 import { FIRST_NUMBER, patternsIn } from './machines/brother/compose.ts'
 import { CanvasLink, working } from './machines/brother/draft.ts'
 import {
@@ -31,6 +32,7 @@ import {
   strokeLine,
   decodeState,
   encodeState,
+  type PatternState,
   moveSlot,
   reduceColors,
   resample,
@@ -654,8 +656,11 @@ const bindCanvas = () => {
 /** Built for Cloudflare: Share makes a short link (worker/index.ts); elsewhere the link is the pattern. */
 const SHORT_LINKS = import.meta.env.VITE_SHORT_LINKS === '1'
 
-/** On Cloudflare the pattern is kept here between visits, not in the address. */
+/** The pattern, kept here between visits (the splash's Continue; on Cloudflare not in the address). */
 const PATTERN_KEY = 'pattern'
+
+/** Set once the splash was left, for this tab: a reload goes straight back to the pattern. */
+const STARTED_KEY = 'started'
 
 /**
  * On Cloudflare, the pattern as opened from (or made into) a short link: while the pattern is
@@ -671,9 +676,9 @@ const plainUrl = () => `${import.meta.env.BASE_URL}${location.search}`
 const saveStateNow = async () => {
   clearTimeout(saveId)
   const hash = await encodeState({ width, height, aspect, cells, threads, colors })
+  localStorage.setItem(PATTERN_KEY, hash)
   if (!SHORT_LINKS) window.history.replaceState(null, '', `#${hash}`)
   else {
-    localStorage.setItem(PATTERN_KEY, hash)
     if (sharedText !== null && hash !== sharedText) {
       sharedText = null
       window.history.replaceState(null, '', plainUrl())
@@ -683,10 +688,10 @@ const saveStateNow = async () => {
 }
 
 /**
- * The pattern to open: a long link's (after the #); on Cloudflare a short link's, which the Worker
- * puts in the page, or else the one kept from the last visit.
+ * The pattern a link opens: a long link's (after the #); on Cloudflare a short link's, which the
+ * Worker puts in the page.
  */
-const linkedPattern = (): { text: string; from: 'hash' | 'short' | 'kept' } | null => {
+const linkedPattern = (): { text: string; from: 'hash' | 'short' } | null => {
   if (location.hash.length > 1) return { text: location.hash, from: 'hash' }
   if (!SHORT_LINKS) return null
   const shared = document.getElementById('sharedPattern')?.textContent?.trim()
@@ -695,30 +700,82 @@ const linkedPattern = (): { text: string; from: 'hash' | 'short' | 'kept' } | nu
     setStatus('This shared link was not found', 'warn')
     window.history.replaceState(null, '', plainUrl())
   }
-  const kept = localStorage.getItem(PATTERN_KEY)
-  return kept ? { text: kept, from: 'kept' } : null
+  return null
 }
 
+/** The pattern kept from the last visit, if any (and readable). */
+const keptPattern = async (): Promise<PatternState | null> => {
+  const kept = localStorage.getItem(PATTERN_KEY)
+  if (!kept) return null
+  try {
+    return await decodeState(kept)
+  } catch {
+    return null
+  }
+}
+
+/** Put a pattern on the canvas, with a fresh undo history. */
+const applyState = (state: PatternState) => {
+  undoHistory.clear()
+  updateHistoryUI()
+  threads = state.threads
+  colors = state.colors
+  paletteIndex = Math.min(paletteIndex, colors - 1)
+  updateColorsUI()
+  aspect = state.aspect
+  setCanvasSize(state.width, state.height, state)
+  updateSelectedColor()
+}
+
+/** Open the pattern a link brings; whether there was one. */
 const tryLoadState = async () => {
   const linked = linkedPattern()
-  if (!linked) return
+  if (!linked) return false
   try {
     const state = await decodeState(linked.text)
     // a short link stays in the address until the pattern changes; a long one leaves it on Cloudflare
     if (linked.from === 'short') sharedText = await encodeState(state)
     if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(null, '', plainUrl())
-    undoHistory.clear()
-    updateHistoryUI()
-    threads = state.threads
-    colors = state.colors
-    paletteIndex = Math.min(paletteIndex, colors - 1)
-    updateColorsUI()
-    aspect = state.aspect
-    setCanvasSize(state.width, state.height, state)
-    updateSelectedColor()
+    applyState(state)
   } catch (e) {
-    if (linked.from !== 'kept') setStatus(`Could not load the shared pattern: ${(e as Error).message}`, 'warn')
+    setStatus(`Could not load the shared pattern: ${(e as Error).message}`, 'warn')
   }
+  return true
+}
+
+/** The pattern from last time back on the canvas. */
+const loadKept = async () => {
+  const kept = await keptPattern()
+  if (kept) applyState(kept)
+}
+
+// --- the splash (splash.ts): the first thing a visit shows, once per tab
+
+const leaveSplash = () => sessionStorage.setItem(STARTED_KEY, '1')
+
+const splash = createSplash({
+  blank: leaveSplash,
+  photo: () => {
+    leaveSplash()
+    filepicker.click()
+  },
+  gallery: () => {
+    leaveSplash()
+    toggleGallery(true)
+  },
+  continue: async () => {
+    leaveSplash()
+    await loadKept()
+    bindCanvas()
+  },
+})
+
+/** On load: a link's pattern; or, the first time in this tab, the splash; else the last pattern. */
+const start = async () => {
+  if (await tryLoadState()) leaveSplash()
+  else if (sessionStorage.getItem(STARTED_KEY) || view !== 'draw') await loadKept()
+  else splash.show(await keptPattern())
+  bindCanvas()
 }
 
 const downloadDataUrl = (filename: string, url: string) => {
@@ -1440,6 +1497,12 @@ const init = () => {
   })
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
+    // the splash: a blank pattern
+    if (splash.isOpen) {
+      splash.hide()
+      leaveSplash()
+      return
+    }
     if (machinePage.isOpen) {
       machinePage.close()
       return
@@ -1507,6 +1570,10 @@ const init = () => {
     const file = e.dataTransfer?.files[0]
     if (!file || !/^image\/(png|jpeg)$/.test(file.type)) return
     e.preventDefault()
+    if (splash.isOpen) {
+      splash.hide()
+      leaveSplash()
+    }
     const url = URL.createObjectURL(file)
     importImage(url, file.name, () => URL.revokeObjectURL(url))
   })
@@ -1551,7 +1618,7 @@ const init = () => {
     true,
   )
 
-  tryLoadState().then(bindCanvas)
+  start()
   // pulled: the canvas is the same pattern if the machine has it, else its first one
   for (const b of brothers) {
     b.listen((e) => {

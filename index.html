@@ -28,7 +28,7 @@
   <body>
     <!-- the app bar: files on the left, the pattern's size, sharing and the machine on the right -->
     <header id="appBar" class="appBar">
-      <h1 id="title">pixinit <em>(pixels i knit)</em></h1>
+      <h1 id="title">pixinit</h1>
       <button id="newBtn" class="act" data-tooltip="New pattern"><i class="las la-file"></i><span class="label">New</span></button>
       <!-- Import and Machine open full-page views; each one's Done comes back here -->
       <button id="importViewBtn" class="act" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i><span class="label">Import</span></button>
@@ -134,6 +134,26 @@
         <button id="zoomFitBtn" data-tooltip="Fit (0)" aria-label="Fit"><i class="las la-expand"></i></button>
       </div>
     </main>
+
+    <!-- the welcome screen (src/splash.ts): once per tab, unless a link opens a pattern -->
+    <div id="splash" class="splash" hidden>
+      <div class="splashBox">
+        <h1>pixinit</h1>
+        <p class="tagline">(pixels i knit)</p>
+        <p class="lead">Draw a pattern, see it knitted, send it to your knitting machine.</p>
+        <div class="starts">
+          <button data-start="blank"><span class="visual grid"></span><b>Blank pattern</b><span>Start drawing on an empty canvas.</span></button>
+          <button data-start="photo"><span class="visual"><i class="las la-image"></i></span><b>From a photo</b><span>Turn a picture into stitches.</span></button>
+          <button data-start="gallery"><span class="visual"><i class="las la-images"></i></span><b>From the gallery</b><span>Start from sample pixel art.</span></button>
+        </div>
+        <button id="splashContinue" class="continue" data-start="continue" hidden>
+          <canvas id="splashThumb"></canvas>
+          <span>Continue your last pattern <span id="splashContinueInfo" class="dim"></span></span>
+          <i class="las la-arrow-right"></i>
+        </button>
+        <p class="hint">or drop an image anywhere</p>
+      </div>
+    </div>
 
     <!-- messages: info fades, warnings and errors stay until closed -->
     <div id="toast" class="toast" role="status" aria-live="polite" hidden>

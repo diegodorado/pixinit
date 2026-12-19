@@ -35,11 +35,6 @@ $rail-width: 64px
     margin: 0 16px 0 0
     font-size: 18px
     font-weight: normal
-    // the tagline: smaller and dimmer than the name
-    em
-      margin-left: 4px
-      font-size: 14px
-      opacity: 0.7
   .sep
     flex: none
     width: 1px
@@ -297,10 +292,7 @@ $rail-width: 64px
           font-size: 24px
           vertical-align: middle
 
-// narrower windows: no tagline, then icons only (except the size and the machine)
-@media (max-width: 1400px)
-  .appBar #title em
-    display: none
+// narrower windows: icons only (except the size and the machine)
 @media (max-width: 1100px)
   .appBar
     button.act:not(.primary) .label, .sizeBtn .dim
@@ -1361,3 +1353,94 @@ $rail-width: 64px
       bottom: -3px
       width: 4px
       transform: translateX(-50%)
+
+// the welcome screen: over everything but the messages and the views' prompts
+.splash
+  position: fixed
+  inset: 0
+  z-index: 1500
+  display: flex
+  align-items: center
+  justify-content: center
+  overflow-y: auto
+  background: #111
+  &[hidden]
+    display: none
+  .splashBox
+    display: flex
+    flex-direction: column
+    align-items: center
+    padding: 32px
+  h1
+    margin: 0
+    font-size: 64px
+    font-weight: normal
+    line-height: 1
+  .tagline
+    margin: 8px 0 0
+    font-size: 22px
+    font-style: italic
+    opacity: 0.7
+  .lead
+    margin: 28px 0 44px
+    font-size: 18px
+    opacity: 0.85
+  button
+    border: 1px solid #fafafa
+    background: #111
+    color: #fafafa
+    font: 16px Inconsolata
+    cursor: pointer
+    &:hover
+      background: #222
+    &:focus-visible
+      outline: 2px solid #fafafa
+      outline-offset: 2px
+  .starts
+    display: flex
+    flex-wrap: wrap
+    justify-content: center
+    gap: 24px
+    button
+      width: 260px
+      padding: 0
+      display: flex
+      flex-direction: column
+      text-align: left
+      b
+        padding: 16px 18px 4px
+        font-size: 20px
+        font-weight: normal
+      > span:last-child
+        padding: 0 18px 18px
+        font-size: 15px
+        opacity: 0.75
+  .visual
+    height: 150px
+    display: flex
+    align-items: center
+    justify-content: center
+    border-bottom: 1px solid #fafafa
+    font-size: 64px
+    &.grid
+      background: linear-gradient(#262626 1px, transparent 1px) 0 0 / 12px 12px, linear-gradient(90deg, #262626 1px, transparent 1px) 0 0 / 12px 12px
+  button.continue
+    margin-top: 36px
+    display: flex
+    align-items: center
+    gap: 14px
+    padding: 8px 18px 8px 8px
+    border-color: #555
+    &[hidden]
+      display: none
+    canvas
+      image-rendering: pixelated
+      border: 1px solid #555
+    .dim
+      opacity: 0.7
+    i
+      font-size: 20px
+  .hint
+    margin: 32px 0 0
+    font-size: 14px
+    opacity: 0.6
