@@ -306,8 +306,6 @@ $rail-width: 64px
   z-index: 3000
   &[hidden]
     display: none
-  &.warn
-    background: #ffcc55
   &.error
     background: #ff5555
   #status
@@ -1509,3 +1507,37 @@ $rail-width: 64px
 // no browser focus ring on the views' buttons (as in the bar): a key pressed after a click showed it
 .modal button:focus, .modal button:focus-visible
   outline: none
+
+// the machine's last message, in its view's bar
+.viewBar .machineMsg
+  flex: 1
+  min-width: 0
+  margin: 0 8px
+  overflow: hidden
+  white-space: nowrap
+  text-overflow: ellipsis
+  text-align: right
+  font-size: 14px
+  opacity: 0.85
+  &.warn
+    color: #ffcc55
+    opacity: 1
+  &.error
+    color: #ff6b6b
+    opacity: 1
+
+// the Machine button while the canvas doesn't fit in the memory: a mark in its corner
+.appBar #serialBtn.warn::after
+  content: ""
+  position: absolute
+  top: -4px
+  right: -4px
+  width: 10px
+  height: 10px
+  border-radius: 50%
+  background: #ffcc55
+  border: 2px solid #111
+
+// sharing worked: the Share button says so for a moment
+.appBar #exportBtn.done
+  color: #38ee88

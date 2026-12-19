@@ -22,7 +22,7 @@ import { escapeHtml as esc, fileStamp } from './util.ts'
 import { discErrorsHtml } from './machines/brother/errors.ts'
 import { inspectMemory, type Inspection, type StoredPattern } from './machines/brother/inspect.ts'
 import { fromSlots } from './machines/brother/pattern.ts'
-import type { KnitPattern, Machine } from './machines/types.ts'
+import type { KnitPattern, Machine, StatusLevel } from './machines/types.ts'
 import { DEFAULT_ASPECT, DEFAULT_THREADS, SLOTS, toRgba, validSize } from './pattern.ts'
 
 export interface EditorPattern {
@@ -102,6 +102,7 @@ function picture(p: StoredPattern, machine: Brother) {
 export function createMachinePage(o: MachinePageOptions) {
   const body = o.modal.querySelector<HTMLElement>('#machineBody')!
   const closeBtn = o.modal.querySelector<HTMLButtonElement>('#machineCloseBtn')!
+  const messageEl = o.modal.querySelector<HTMLElement>('#machineMsg')!
 
   let machine: Machine | null = null
   /** The error list stays open across redraws. */
@@ -722,6 +723,13 @@ export function createMachinePage(o: MachinePageOptions) {
     o.closed?.()
   }
 
+  /** A machine's message (progress, what to do next, an error), in the bar until the next one. */
+  const message = (text: string, level: StatusLevel = 'info') => {
+    messageEl.textContent = text
+    messageEl.className = `machineMsg ${level}`
+    messageEl.title = text
+  }
+
   /** The app synced the canvas into the draft (or couldn't). */
   const synced = (m: Machine, error: string | null) => {
     link(m).syncError = error
@@ -733,6 +741,7 @@ export function createMachinePage(o: MachinePageOptions) {
     close,
     refresh,
     synced,
+    message,
     showFirst,
     get isOpen() {
       return !o.modal.hidden

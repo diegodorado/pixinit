@@ -17,7 +17,6 @@ import {
 import { hexToOklab } from './color.ts'
 import { DITHER_INFO, DITHER_METHODS, type DitherMethod } from './dither.ts'
 import { KnitRenderer } from './knit-render.ts'
-import type { StatusLevel } from './machines/types.ts'
 import {
   MAX_ASPECT,
   MAX_HEIGHT,
@@ -73,7 +72,8 @@ export interface ImportHost {
   setColors(n: number): void
   addYarn(color: string): void
   closeThreadPicker(): void
-  setStatus(message: string, level?: StatusLevel): void
+  /** Shown until closed. */
+  showError(message: string): void
   drawPattern(context: CanvasRenderingContext2D, threads: string[]): void
 }
 
@@ -97,16 +97,14 @@ export function createImportDialog(app: ImportHost) {
     if (!held || held.detection || held.detectionNote === 'loading' || !needsDetection(held.settings)) return
     held.detectionNote = 'loading'
     updateImportControls()
-    app.setStatus('Finding the person… (the first time downloads ~15 MB)')
     try {
       const { detect } = await import('./portrait-detect.ts')
       const detection = await detect(held.image)
       held.detection = detection
       held.detectionNote = undefined
-      app.setStatus('Person found')
     } catch (e) {
       held.detectionNote = 'could not load the models'
-      app.setStatus(`Person detection: ${(e as Error).message}`, 'error')
+      app.showError(`Person detection: ${(e as Error).message}`)
     }
     if (app.held === held) {
       updateImportControls()
@@ -387,7 +385,7 @@ export function createImportDialog(app: ImportHost) {
       const detecting = id === 'background' && on && held.detectionNote
       li.querySelector<HTMLElement>('.note')!.textContent = detecting
         ? held.detectionNote === 'loading'
-          ? 'loading…'
+          ? 'loading (~15 MB, once)…'
           : held.detectionNote!
         : ''
       li.classList.toggle('off', !on)

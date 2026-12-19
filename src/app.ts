@@ -5,7 +5,7 @@ import { History } from './history.ts'
 import './app.sass'
 import { Passap } from './machines/passap.ts'
 import { Brother, BROTHER_MODELS } from './machines/brother.ts'
-import type { KnitPattern, Machine, StatusLevel } from './machines/types.ts'
+import type { KnitPattern, Machine, StatusFn } from './machines/types.ts'
 import { asking } from './ask.ts'
 import { $, clamp, getContext } from './util.ts'
 import { createImportDialog } from './import-dialog.ts'
@@ -61,33 +61,30 @@ const sizeBtn = $('sizeBtn')
 const statusEl = $('status')
 const toast = $('toast')
 
-/** How long an info message stays; warnings and errors stay until closed or replaced. */
-const TOAST_MS = 5000
-let toastTimer: ReturnType<typeof setTimeout> | undefined
-
 const hideToast = () => {
-  clearTimeout(toastTimer)
   toast.hidden = true
 }
 
-/**
- * A message in the toast at the bottom. `sticky` keeps an info message until it is closed or
- * replaced (the gallery's credit, which CC BY / BY-SA require).
- */
-const setStatus = (message: string, level: StatusLevel = 'info', sticky = false) => {
-  if (level === 'debug') {
-    console.debug(message)
-    return
-  }
-  console.log(message)
+/** An error, in the toast at the bottom until it's closed (the app has no other messages). */
+const showError = (message: string) => {
+  console.error(message)
   statusEl.textContent = message
-  toast.className = `toast ${level}`
+  toast.className = 'toast error'
   toast.hidden = false
-  clearTimeout(toastTimer)
-  if (level === 'info' && !sticky) toastTimer = setTimeout(hideToast, TOAST_MS)
 }
 
-const machines: Machine[] = [new Passap(setStatus), ...BROTHER_MODELS.map((model) => new Brother(setStatus, model))]
+/** A machine's messages: in the machine view; an error also here when that view isn't open. */
+const machineStatus: StatusFn = (message, level = 'info') => {
+  if (level === 'debug') return console.debug(message)
+  console.log(message)
+  machinePage.message(message, level)
+  if (level === 'error' && !machinePage.isOpen) showError(message)
+}
+
+const machines: Machine[] = [
+  new Passap(machineStatus),
+  ...BROTHER_MODELS.map((model) => new Brother(machineStatus, model)),
+]
 const findMachine = (id: string | null) => machines.find((m) => m.id === id)
 let machine: Machine = findMachine(localStorage.getItem('machine')) ?? machines[0]
 
@@ -327,10 +324,9 @@ const importImage = (src: string, name: string, done?: () => void, pixelated = f
       finishImport(true, false)
     } else if (typeof ix === 'string') {
       process(pixelated)
-      setStatus(`Not a ready pattern (${ix}): processed by the importer`)
     } else importDialog.openIndexed(ix, () => process(true))
   }
-  img.onerror = () => setStatus(`Could not load ${name}`, 'error')
+  img.onerror = () => showError(`Could not load ${name}`)
   img.src = src
 }
 
@@ -370,9 +366,7 @@ const toggleGallery = async (open = galleryPane.hidden) => {
 
 const pickGalleryImage = (g: GalleryImage) => {
   toggleGallery(false)
-  setStatus(`Loading "${g.title}"…`)
-  // the credit stays until closed (CC BY / BY-SA require it)
-  importImage(g.thumbnail, g.title, () => setStatus(g.attribution, 'info', true), g.pixelated, true)
+  importImage(g.thumbnail, g.title, undefined, g.pixelated, true)
 }
 
 // --- zoom and pan: the pattern's scale over its fitted size (1 is fitted), and how far its
@@ -635,8 +629,6 @@ const saveState = () => {
 /** Which pattern of the memory draft the canvas is. */
 const link = new CanvasLink()
 
-let lastSyncError: string | null = null
-
 /** A change to the canvas: into the draft (not while importing: Done decides). */
 const syncDraft = () => {
   if (!(machine instanceof Brother) || importDialog.isOpen) return
@@ -644,10 +636,15 @@ const syncDraft = () => {
   if (link.number === null && cells.every((c) => c === 0)) return
   link.sync(machine, getPattern())
   machinePage.synced(machine, link.error)
-  // the canvas stopped fitting in the memory: say so once (the machine view says why)
-  if (link.error && link.error !== lastSyncError)
-    setStatus(`Doesn't fit in the machine's memory: ${link.error}`, 'warn')
-  lastSyncError = link.error
+  markMachine()
+}
+
+/** The Machine button warns while the canvas doesn't fit in the memory (the machine view says why). */
+const markMachine = () => {
+  serialBtn.classList.toggle('warn', link.error !== null)
+  serialBtn.dataset.tooltip = link.error
+    ? `Doesn't fit in the machine's memory: ${link.error}`
+    : `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
 }
 
 /** Which memory pattern the canvas is, by its stitches (on load, a machine change, a pull). */
@@ -700,7 +697,7 @@ const linkedPattern = (): { text: string; from: 'hash' | 'short' } | null => {
   const shared = document.getElementById('sharedPattern')?.textContent?.trim()
   if (shared) return { text: shared, from: 'short' }
   if (/^\/p\/[^/]+$/.test(location.pathname)) {
-    setStatus('This shared link was not found', 'warn')
+    showError('This shared link was not found')
     window.history.replaceState(null, '', plainUrl())
   }
   return null
@@ -741,7 +738,7 @@ const tryLoadState = async () => {
     if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(null, '', plainUrl())
     applyState(state)
   } catch (e) {
-    setStatus(`Could not load the shared pattern: ${(e as Error).message}`, 'warn')
+    showError(`Could not load the shared pattern: ${(e as Error).message}`)
   }
   return true
 }
@@ -804,6 +801,20 @@ const onExportClick = () => {
   renderer.dispose()
 }
 
+let shareTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * What sharing did, on the Share button for a moment (`ms`; 0: until the next one), in place of
+ * its label; null puts the label back.
+ */
+const shareFeedback = (text: string | null, ms = 2500) => {
+  const label = exportBtn.querySelector('.label')!
+  clearTimeout(shareTimer)
+  label.textContent = text ?? 'Share'
+  exportBtn.classList.toggle('done', text !== null)
+  if (text !== null && ms) shareTimer = setTimeout(() => shareFeedback(null), ms)
+}
+
 /** A short link for a pattern, or null if it can't be made. */
 const shortLink = async (hash: string): Promise<string | null> => {
   try {
@@ -819,9 +830,9 @@ const onShareClick = async () => {
   if (!SHORT_LINKS) {
     try {
       await navigator.clipboard.writeText(location.href)
-      setStatus('Share link copied')
+      shareFeedback('Link copied')
     } catch {
-      setStatus('Could not copy the share link', 'error')
+      showError('Could not copy the share link')
     }
     return
   }
@@ -829,7 +840,7 @@ const onShareClick = async () => {
   // request; Safari copies only within the click, which a ClipboardItem given the promise keeps.
   // Without a short link: the long one.
   const current = sharedText === hash ? `${location.origin}${location.pathname}` : null
-  if (!current) setStatus('Making a short link…')
+  if (!current) shareFeedback('Making a link…', 0)
   const link = (current ? Promise.resolve(current) : shortLink(hash)).then((url) => ({
     url: url ?? `${location.origin}${import.meta.env.BASE_URL}#${hash}`,
     short: !!url,
@@ -846,9 +857,10 @@ const onShareClick = async () => {
       sharedText = hash
       window.history.replaceState(null, '', `${new URL(url).pathname}${location.search}`)
     }
-    setStatus(short ? 'Short link copied' : 'Share link copied (the short link could not be made)')
+    shareFeedback(short ? 'Link copied' : 'Long link copied')
   } catch {
-    setStatus('Could not copy the share link', 'error')
+    shareFeedback(null)
+    showError('Could not copy the share link')
   }
 }
 
@@ -873,7 +885,7 @@ const getPattern = (): KnitPattern => ({
 })
 
 const updateSerialBtn = () => {
-  serialBtn.dataset.tooltip = `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
+  markMachine()
   machinePage.refresh()
   updateViewButtons()
 }
@@ -916,11 +928,10 @@ const machinePage = createMachinePage({
     saveStateNow()
     syncDraft()
   },
-  openInEditor(p, label, number, stay = false) {
+  openInEditor(p, _label, number, stay = false) {
     checkpoint()
     restore({ ...p, held: null, editing: number })
     if (!stay) setView('draw')
-    setStatus(stay ? `The canvas is back to ${label}` : `Editing ${label}`)
   },
   changed: updateSerialBtn,
   closed: () => viewClosed('machine'),
@@ -936,9 +947,6 @@ const newPattern = () => {
   cells = new Uint8Array(width * height)
   showPattern()
   closeThreadPicker()
-  setStatus(
-    `New pattern: ${width} × ${height}, ${colors} colors (${machine instanceof Brother ? 'added to the memory on your first stroke; ' : ''}undo brings the last one back)`,
-  )
 }
 
 const tryConnectSerial = async () => {
@@ -968,7 +976,6 @@ const changeMachine = async (id: string) => {
   localStorage.setItem('machine', machine.id)
   updateMachineUI()
   bindCanvas()
-  setStatus(`${machine.name} selected`)
   updateSerialBtn()
   // on the machine page: it shows the new machine
   if (view === 'machine') machinePage.open(machine)
@@ -1192,7 +1199,7 @@ const importDialog = createImportDialog({
   setColors: (n) => setColors(n),
   addYarn: (c) => addYarn(c),
   closeThreadPicker: () => closeThreadPicker(),
-  setStatus: (m, level) => setStatus(m, level),
+  showError: (m) => showError(m),
   drawPattern: (context, t) => drawPattern(context, t),
 })
 
@@ -1283,7 +1290,6 @@ const cancelImport = () => {
   const before = undoHistory.drop()
   if (before) restore(before)
   updateHistoryUI()
-  setStatus('Import cancelled')
 }
 
 /** Move a slot to another position: same image, different slot numbers (what the machine gets). */

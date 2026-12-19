@@ -141,7 +141,7 @@
       </div>
     </div>
 
-    <!-- messages: info fades, warnings and errors stay until closed -->
+    <!-- errors, until closed (machine messages are in the machine view) -->
     <div id="toast" class="toast" role="status" aria-live="polite" hidden>
       <span id="status"></span>
       <button id="toastClose" aria-label="Close"><i class="las la-times"></i></button>
@@ -250,7 +250,8 @@
         <header class="viewBar">
           <h2>Machine</h2>
           <select class="machinePick" aria-label="Machine"></select>
-          <span class="spacer"></span>
+          <!-- the machine's last message: progress, what to do next, errors -->
+          <p id="machineMsg" class="machineMsg" role="status"></p>
           <button id="machineCloseBtn" class="primary">Done</button>
         </header>
         <div id="machineBody"></div>
