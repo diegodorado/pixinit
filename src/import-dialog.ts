@@ -45,6 +45,7 @@ import {
   VIEW_INFO,
   withStep,
   workSize,
+  coverBox,
 } from './pipeline.ts'
 import { markPreset, presetButtons } from './size-pane.ts'
 import { $, clamp, getContext } from './util.ts'
@@ -116,7 +117,6 @@ export function createImportDialog(app: ImportHost) {
   const importModal = $('importModal')
   const importPreview = $<HTMLCanvasElement>('importPreview')
   const stepPreview = $<HTMLCanvasElement>('stepPreview')
-  const previewLabel = $('previewLabel')
   const previewModes = $('previewModes')
   const stepsSummary = $('stepsSummary')
   const stepList = $('stepList')
@@ -189,9 +189,6 @@ export function createImportDialog(app: ImportHost) {
     previewModes.hidden = indexed
     stepPreview.hidden = !picture
     importPreview.hidden = picture
-    previewLabel.textContent = picture
-      ? 'Drag to pan, scroll to zoom'
-      : `${app.width} × ${app.height} stitches, ${app.colors} colors`
   }
 
   /** The preview (the picture, or the stitches knitted) and the yarn rows. */
@@ -287,40 +284,44 @@ export function createImportDialog(app: ImportHost) {
     scheduleRerun(true)
   }
 
-  /** Drag the stage 1 preview to pan, scroll on it to zoom. */
-  const setupPreviewPan = () => {
-    stepPreview.addEventListener('pointerdown', (e) => {
+  /**
+   * Drag either preview to pan the picture, scroll on it to zoom. `workPerPx`: picture pixels (of
+   * the work image the view pans) per CSS pixel of that preview.
+   */
+  const setupPreviewPan = (preview: HTMLCanvasElement, workPerPx: (W: number, H: number) => number) => {
+    preview.addEventListener('pointerdown', (e) => {
       const held = app.held
-      if (!held || e.button !== 0) return
+      if (!held || e.button !== 0 || indexed) return
       e.preventDefault()
-      stepPreview.setPointerCapture(e.pointerId)
-      stepPreview.classList.add('panning')
+      preview.setPointerCapture(e.pointerId)
+      preview.classList.add('panning')
       let last = { x: e.clientX, y: e.clientY }
       const move = (ev: PointerEvent) => {
         const held = app.held
         if (!held) return
         const rect = sourceRect(held)
         const [W, H] = held.pixelated ? [app.width, app.height] : workSize(rect.w, rect.h)
-        const dx = ((ev.clientX - last.x) * stepPreview.width) / stepPreview.clientWidth
-        const dy = ((ev.clientY - last.y) * stepPreview.height) / stepPreview.clientHeight
+        const k = workPerPx(W, H)
+        const dx = (ev.clientX - last.x) * k
+        const dy = (ev.clientY - last.y) * k
         last = { x: ev.clientX, y: ev.clientY }
         changeView(panBy(held.view, rect, W, H, dx, dy))
       }
       const end = () => {
-        stepPreview.classList.remove('panning')
-        stepPreview.removeEventListener('pointermove', move)
-        stepPreview.removeEventListener('pointerup', end)
-        stepPreview.removeEventListener('pointercancel', end)
+        preview.classList.remove('panning')
+        preview.removeEventListener('pointermove', move)
+        preview.removeEventListener('pointerup', end)
+        preview.removeEventListener('pointercancel', end)
       }
-      stepPreview.addEventListener('pointermove', move)
-      stepPreview.addEventListener('pointerup', end)
-      stepPreview.addEventListener('pointercancel', end)
+      preview.addEventListener('pointermove', move)
+      preview.addEventListener('pointerup', end)
+      preview.addEventListener('pointercancel', end)
     })
-    stepPreview.addEventListener(
+    preview.addEventListener(
       'wheel',
       (e) => {
         const held = app.held
-        if (!held) return
+        if (!held || indexed) return
         e.preventDefault()
         const { min, max } = VIEW_INFO[0]
         const zoom = clamp(Math.round(held.view.zoom * Math.exp(-e.deltaY * 0.002) * 100) / 100, min, max)
@@ -704,7 +705,12 @@ export function createImportDialog(app: ImportHost) {
     if (!importModal.hidden) (indexed ? paintKnitPreview : renderImportPreview)()
   }).observe(importPreview.parentElement!)
   setupStepDrag()
-  setupPreviewPan()
+  // the picture shows the whole work image; the knitted stitches, the box of it that becomes the pattern
+  setupPreviewPan(stepPreview, () => stepPreview.width / stepPreview.clientWidth)
+  setupPreviewPan(importPreview, (W, H) => {
+    const box = app.held?.pixelated ? { w: W } : coverBox(W, H, app.width / (app.height * app.aspect))
+    return box.w / importPreview.clientWidth
+  })
   // size: on Enter, blur or the arrows (typing digit by digit would rerun at every partial number)
   stitchControls.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
