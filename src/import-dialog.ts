@@ -181,9 +181,12 @@ export function createImportDialog(app: ImportHost) {
     importKnit.draw(importPattern, fit.w, fit.h)
   }
 
-  /** The preview mode's buttons and canvas, and the line under it. */
+  /** P held: the picture, whatever the mode, until it's let go. */
+  let peeking = false
+
+  /** The preview mode's buttons and canvas. */
   const showMode = () => {
-    const picture = mode === 'picture' && !indexed
+    const picture = (mode === 'picture' || peeking) && !indexed
     for (const b of previewModes.querySelectorAll<HTMLElement>('[data-mode]'))
       b.classList.toggle('selected', b.dataset.mode === (picture ? 'picture' : 'knit'))
     previewModes.hidden = indexed
@@ -197,7 +200,7 @@ export function createImportDialog(app: ImportHost) {
     if (!held) return
     showMode()
     renderMatchRows()
-    if (mode === 'knit') {
+    if (mode === 'knit' && !peeking) {
       paintKnitPreview()
       return
     }
@@ -700,6 +703,21 @@ export function createImportDialog(app: ImportHost) {
     mode = next
     renderImportPreview()
   })
+  // hold P to peek at the picture (not while typing in a number)
+  const setPeek = (on: boolean) => {
+    if (on === peeking || indexed || importModal.hidden) return
+    peeking = on
+    renderImportPreview()
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'KeyP' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
+    if ((e.target as HTMLElement).closest('input, textarea, select')) return
+    setPeek(true)
+  })
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'KeyP') setPeek(false)
+  })
+  window.addEventListener('blur', () => setPeek(false))
   // the preview fills its area: again when the window changes
   new ResizeObserver(() => {
     if (!importModal.hidden) (indexed ? paintKnitPreview : renderImportPreview)()

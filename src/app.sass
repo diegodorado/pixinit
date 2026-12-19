@@ -491,6 +491,19 @@ $rail-width: 64px
       font-size: 14px
       opacity: 0.8
   // the import: one preview filling the left, the controls in a column on the right
+  // the import's preview switch, in its bar after the title
+  .viewBar .previewModes
+    display: flex
+    gap: 4px
+    margin-left: 12px
+    &[hidden]
+      display: none
+    button
+      height: 30px
+      padding: 0 14px
+      &.selected
+        background: #fafafa
+        color: #111
   .importBody
     flex: 1
     min-height: 0
@@ -503,17 +516,6 @@ $rail-width: 64px
     align-items: center
     gap: 12px
     padding: 16px 20px
-    .previewModes
-      display: flex
-      gap: 4px
-      &[hidden]
-        display: none
-      button
-        height: 30px
-        padding: 0 14px
-        &.selected
-          background: #fafafa
-          color: #111
   .importBody > .controls
     flex: none
     width: 520px

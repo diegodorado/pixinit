@@ -152,6 +152,10 @@
       <div class="dialog import" role="dialog" aria-labelledby="importTitle">
         <header class="viewBar">
           <h2 id="importTitle">Import</h2>
+          <div id="previewModes" class="choices previewModes" title="Hold P to peek at the picture">
+            <button data-mode="picture" title="The picture after the transform and the preprocess · drag to pan, scroll to zoom">Picture</button>
+            <button data-mode="knit" title="The stitches, knitted">Knitted</button>
+          </div>
           <p id="importInto" class="into"></p>
           <button id="importCancelBtn">Cancel</button>
           <button id="importReplaceBtn" title="The pattern on the canvas becomes the picture">Replace</button>
@@ -160,10 +164,6 @@
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
         <div class="importBody">
           <div class="previewArea">
-            <div id="previewModes" class="choices previewModes">
-              <button data-mode="picture" title="The picture after the transform and the preprocess · drag to pan, scroll to zoom">Picture</button>
-              <button data-mode="knit" title="The stitches, knitted">Knitted</button>
-            </div>
             <figure class="preview">
               <canvas id="stepPreview" hidden></canvas>
               <canvas id="importPreview"></canvas>
