@@ -379,7 +379,8 @@ const pickGalleryImage = (g: GalleryImage) => {
 
 /** Space kept around the fitted pattern in the workspace, in CSS pixels. */
 const CANVAS_MARGIN = 24
-const ZOOM_MIN = 0.5
+/** Zoomed all the way out, the pattern is fitted (and centered). */
+const ZOOM_MIN = 1
 /** Zoomed in, a stitch is at most this wide, in CSS pixels. */
 const MAX_STITCH_PX = 96
 const ZOOM_STEP = 1.25
@@ -414,6 +415,8 @@ const layoutCanvas = () => {
   const room = workspace.getBoundingClientRect()
   const fitW = fitWidth(room)
   zoom = clamp(zoom, ZOOM_MIN, maxZoom(fitW))
+  // fitted: centered, nothing to pan
+  if (zoom === ZOOM_MIN) panX = panY = 0
   const w = Math.round(fitW * zoom)
   const h = Math.round((fitW * zoom) / shapeRatio())
   panX = clamp(panX, -(room.width + w) / 2 + KEEP_IN_VIEW, (room.width + w) / 2 - KEEP_IN_VIEW)
