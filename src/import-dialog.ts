@@ -189,6 +189,7 @@ export function createImportDialog(app: ImportHost) {
     const picture = (mode === 'picture' || peeking) && !indexed
     for (const b of previewModes.querySelectorAll<HTMLElement>('[data-mode]'))
       b.classList.toggle('selected', b.dataset.mode === (picture ? 'picture' : 'knit'))
+    previewModes.querySelector<HTMLElement>('.toggle')!.dataset.on = picture ? 'picture' : 'knit'
     previewModes.hidden = indexed
     stepPreview.hidden = !picture
     importPreview.hidden = picture
@@ -698,9 +699,10 @@ export function createImportDialog(app: ImportHost) {
     if (reset && app.held) changeView({ ...app.held.view, [reset]: NO_VIEW[reset] })
   })
   previewModes.addEventListener('click', (e) => {
-    const next = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]')?.dataset.mode as typeof mode | undefined
-    if (!next || next === mode) return
-    mode = next
+    if (!(e.target as HTMLElement).closest('.toggle')) return
+    // a switch: either side, or the side shown, flips it
+    const side = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]')?.dataset.mode as typeof mode | undefined
+    mode = side && side !== mode ? side : mode === 'knit' ? 'picture' : 'knit'
     renderImportPreview()
   })
   // hold P to peek at the picture (not while typing in a number)

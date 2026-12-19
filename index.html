@@ -154,8 +154,10 @@
           <h2 id="importTitle">Import</h2>
           <div id="previewModes" class="choices previewModes" title="What the preview shows · hold P to peek at the picture">
             <span class="what">Preview</span>
-            <button data-mode="picture" title="The picture after the transform and the preprocess · drag to pan, scroll to zoom">Picture</button>
-            <button data-mode="knit" title="The stitches, knitted">Knitted</button>
+            <div class="toggle" data-on="knit">
+              <button data-mode="picture" title="The picture after the transform and the preprocess · drag to pan, scroll to zoom">Picture</button>
+              <button data-mode="knit" title="The stitches, knitted">Knitted</button>
+            </div>
           </div>
           <p id="importInto" class="into"></p>
           <button id="importCancelBtn">Cancel</button>

@@ -495,22 +495,51 @@ $rail-width: 64px
   .viewBar .previewModes
     display: flex
     align-items: center
-    gap: 4px
     margin-left: 24px
     padding-left: 24px
     border-left: 1px solid #333
-    .what
-      margin-right: 8px
-      font-size: 14px
-      opacity: 0.6
     &[hidden]
       display: none
-    button
+    .what
+      margin-right: 12px
+      font-size: 14px
+      opacity: 0.6
+    // a two-way switch: a light thumb slides under the side shown
+    .toggle
+      position: relative
+      display: grid
+      grid-template-columns: 1fr 1fr
       height: 30px
-      padding: 0 14px
-      &.selected
+      padding: 2px
+      border: 1px solid #555
+      border-radius: 16px
+      &::before
+        content: ""
+        position: absolute
+        top: 2px
+        bottom: 2px
+        left: 2px
+        width: calc(50% - 2px)
+        border-radius: 14px
         background: #fafafa
-        color: #111
+        transition: transform 0.2s ease
+      &[data-on="knit"]::before
+        transform: translateX(100%)
+      button
+        position: relative
+        height: auto
+        padding: 0 16px
+        border: none
+        background: none
+        color: #fafafa
+        font-size: 14px
+        transition: color 0.2s
+        &:hover:not(.selected)
+          background: none
+          opacity: 0.8
+        &.selected
+          background: none
+          color: #111
   .importBody
     flex: 1
     min-height: 0
