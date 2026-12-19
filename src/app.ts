@@ -1303,7 +1303,7 @@ const reorderSlot = (from: number, to: number) => {
 }
 
 /** How long a color takes to slide to its new place while another is dragged. */
-const SLIDE_MS = 160
+const SLIDE_MS = 300
 
 /**
  * After the color of slot `from` moved to `to`: the ones in between slide one place, from where

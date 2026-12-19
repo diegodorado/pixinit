@@ -81,8 +81,9 @@ export function createYarnsPage(app: YarnsHost) {
     const n = app.catalog.length
     count.textContent = `${n} ${n === 1 ? 'yarn' : 'yarns'} in your catalog`
     colorChoices.innerHTML = [2, 3, 4]
-      .map((k) => `<button data-colors="${k}" class="${k === app.colors ? 'selected' : ''}">${k} yarns</button>`)
+      .map((k) => `<button data-colors="${k}" class="${k === app.colors ? 'selected' : ''}">${k}</button>`)
       .join('')
+      .concat('<span class="unit">yarns</span>')
     used.innerHTML = app.threads
       .slice(0, app.colors)
       .map((t, i) => tile(t, `${i + 1} · ${t}`, app.catalog.includes(t) ? '' : 'not in catalog', i))
@@ -124,11 +125,13 @@ export function createYarnsPage(app: YarnsHost) {
     const position =
       slot === null
         ? ''
-        : `<div class="row"><span class="what">Position</span>
-            <button data-move="-1" ${slot === 0 ? 'disabled' : ''} title="Earlier (the stitches go with it)"><i class="las la-angle-left"></i></button>
-            <span class="pos">${slot + 1} of ${n}</span>
-            <button data-move="1" ${slot === n - 1 ? 'disabled' : ''} title="Later (the stitches go with it)"><i class="las la-angle-right"></i></button>
-          </div>`
+        : `<div class="row"><span class="what">Position</span>${Array.from(
+            { length: n },
+            (_, i) =>
+              `<button class="pos${i === slot ? ' current' : ''}" data-move-to="${i}" ${i === slot ? 'disabled' : ''} title="${
+                i === slot ? `Color ${i + 1}` : `Move to ${i + 1} (the stitches go with it, the others make room)`
+              }">${i + 1}</button>`,
+          ).join('')}</div>`
     const use = app.threads
       .slice(0, n)
       .map(
@@ -239,7 +242,7 @@ export function createYarnsPage(app: YarnsHost) {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button')
     if (!b || b.disabled || selected === null) return
     const slot = slotsOf(selected)[0]
-    if (b.dataset.move) app.moveSlot(slot, slot + Number(b.dataset.move))
+    if (b.dataset.moveTo) app.moveSlot(slot, Number(b.dataset.moveTo))
     else if (b.dataset.use) app.useThread(Number(b.dataset.use), selected)
     render()
   })

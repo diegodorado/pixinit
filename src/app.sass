@@ -1249,9 +1249,15 @@ $rail-width: 64px
     .choices
       display: flex
       gap: 4px
+      align-items: center
+      .unit
+        margin-left: 4px
+        font-size: 14px
+        opacity: 0.7
       button
         height: 28px
-        padding: 0 10px
+        min-width: 28px
+        padding: 0 8px
         border-color: #555
         &.selected
           background: #fafafa
@@ -1281,10 +1287,6 @@ $rail-width: 64px
       width: 96px
       font-size: 14px
       opacity: 0.7
-    .pos
-      min-width: 52px
-      text-align: center
-      font-size: 15px
     button
       height: 32px
       min-width: 32px
@@ -1300,7 +1302,7 @@ $rail-width: 64px
       width: 14px
       height: 14px
       border: 1px solid #555
-    button.use.current
+    button.pos.current, button.use.current
       opacity: 1
       background: #fafafa
       color: #111
