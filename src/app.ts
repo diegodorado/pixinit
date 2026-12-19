@@ -1361,6 +1361,8 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
       drag.before = snapshot()
       clearTimeout(timer)
       closeThreadPicker()
+      // the dragged color is the one drawn with (it follows it as it moves)
+      changePaletteIndex(drag.at)
       paletteBtns[drag.at].classList.add('dragging')
     }
     const to = slotAtY(e.clientY)

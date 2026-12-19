@@ -276,6 +276,17 @@ export function createYarnsPage(app: YarnsHost) {
         })
     })
   }
+  /** Select the dragged yarn without redrawing the tiles (that would end the drag). */
+  const selectDragged = (color: string) => {
+    selected = color
+    changed = false
+    clash = null
+    hsv = hexToHsv(color)
+    for (const t of [...usedTiles(), ...list.querySelectorAll<HTMLElement>('.yarnTile')])
+      t.classList.toggle('selected', t.dataset.yarn === color)
+    renderForm()
+  }
+
   const endDrag = () => {
     dragging = null
     used.classList.remove('dropping')
@@ -286,6 +297,7 @@ export function createYarnsPage(app: YarnsHost) {
     if (t?.dataset.slot === undefined) return
     const slot = Number(t.dataset.slot)
     dragging = { slot }
+    selectDragged(app.threads[slot])
     order = Array.from({ length: app.colors }, (_, i) => i)
     e.dataTransfer!.effectAllowed = 'move'
     e.dataTransfer!.setData('text/plain', app.threads[slot])
@@ -296,6 +308,7 @@ export function createYarnsPage(app: YarnsHost) {
     const yarn = tileOf(e)?.dataset.yarn
     if (!yarn) return
     dragging = { yarn }
+    selectDragged(yarn)
     e.dataTransfer!.effectAllowed = 'copy'
     e.dataTransfer!.setData('text/plain', yarn)
     used.classList.add('dropping')
