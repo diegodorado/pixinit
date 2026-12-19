@@ -11,7 +11,7 @@ import { DEFAULT_ASPECT, DEFAULT_CATALOG, normalizeColor, sortByHue } from './pa
 import { $, clamp } from './util.ts'
 
 /** Stitches across the knitted swatch of the selected yarn. */
-const SWATCH_STITCHES = 14
+const SWATCH_STITCHES = 28
 
 /** What the view reads and changes of the app. */
 export interface YarnsHost {
