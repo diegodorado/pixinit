@@ -112,17 +112,10 @@
       <button id="undoBtn" class="tool first" data-tooltip="Undo (Ctrl+Z)"><i class="las la-undo"></i></button>
       <button id="redoBtn" class="tool" data-tooltip="Redo (Ctrl+Shift+Z)"><i class="las la-redo"></i></button>
 
+      <!-- the catalog's yarns for one slot; adding and changing yarns is in the yarns view -->
       <div id="threadPicker" class="picker" hidden>
         <div id="threadSwatches"></div>
-        <div id="yarnEditor" hidden>
-          <div id="svArea"><span id="svMarker"></span></div>
-          <div id="hueBar"><span id="hueMarker"></span></div>
-          <div class="row">
-            <input id="hexInput" maxlength="7" spellcheck="false" autocomplete="off" />
-            <button id="yarnCancelBtn" data-tooltip="Cancel"><i class="las la-times"></i></button>
-            <button id="yarnOkBtn" data-tooltip="Add yarn"><i class="las la-check"></i></button>
-          </div>
-        </div>
+        <button id="manageYarnsBtn" class="manage">Manage yarns…</button>
       </div>
     </div>
 
@@ -196,6 +189,46 @@
       </div>
     </div>
 
+
+    <!-- the yarns: the pattern's, then the catalog; the selected one's color on the right (src/yarns-page.ts) -->
+    <div id="yarnsModal" class="modal view" hidden>
+      <div class="dialog yarns" role="dialog" aria-labelledby="yarnsTitle">
+        <header class="viewBar">
+          <h2 id="yarnsTitle">Yarns</h2>
+          <span id="yarnsCount" class="count"></span>
+          <span class="spacer"></span>
+          <button id="yarnsCloseBtn" class="primary">Done</button>
+        </header>
+        <div class="yarnsBody">
+          <section class="yarnsMain">
+            <div class="do">
+              <button id="yarnNewBtn"><i class="las la-plus"></i> New yarn</button>
+              <span class="spacer"></span>
+              <button id="yarnResetBtn" class="quiet">Reset to defaults</button>
+            </div>
+            <h3>On this pattern</h3>
+            <div id="yarnsUsed" class="yarnTiles"></div>
+            <h3>Your catalog</h3>
+            <div id="yarnsList" class="yarnTiles"></div>
+          </section>
+          <aside class="yarnEdit">
+            <h3>Yarn</h3>
+            <p id="yarnEmpty" class="note">Pick a yarn to change its color.</p>
+            <div id="yarnForm" hidden>
+              <div id="yarnSwatch" class="bigSwatch"></div>
+              <label class="hexField"><span>Color</span><input id="yarnHex" maxlength="7" spellcheck="false" autocomplete="off" /></label>
+              <div id="yarnSv" class="svArea"><span class="svMarker"></span></div>
+              <div id="yarnHue" class="hueBar"><span class="hueMarker"></span></div>
+              <p id="yarnNote" class="note"></p>
+              <div class="do">
+                <button id="yarnAddBtn">Add to catalog</button>
+                <button id="yarnDeleteBtn">Delete</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
 
     <!-- the machine: connection, what is in it, what goes to it (src/machine-page.ts) -->
     <div id="machineModal" class="modal view" hidden>

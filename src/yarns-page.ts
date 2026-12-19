@@ -1,0 +1,214 @@
+// The yarns view: the catalog of yarns the picker offers, with the pattern's own yarns first, and
+// the selected yarn's color on the right. Opened from the yarn picker's "Manage yarns…".
+//
+// Changing a yarn's color changes it in the catalog and, if the pattern knits with it, on the
+// pattern too (one undo step for each yarn picked and changed). Deleting a yarn takes it out of
+// the catalog only: the pattern keeps knitting with it.
+import { ask } from './ask.ts'
+import { type Hsv, hexToHsv, hsvToHex } from './color.ts'
+import { DEFAULT_CATALOG, normalizeColor, sortByHue } from './pattern.ts'
+import { $, clamp } from './util.ts'
+
+/** What the view reads and changes of the app. */
+export interface YarnsHost {
+  /** The user's yarns (setting it keeps them). */
+  catalog: string[]
+  readonly threads: string[]
+  /** How many of the threads the pattern knits with. */
+  readonly colors: number
+  /** Knit slot `slot` with `color`; `newStep` starts an undo step (the first change of a yarn). */
+  recolorThread(slot: number, color: string, newStep: boolean): void
+  closed(): void
+}
+
+export function createYarnsPage(app: YarnsHost) {
+  const modal = $('yarnsModal')
+  const count = $('yarnsCount')
+  const used = $('yarnsUsed')
+  const list = $('yarnsList')
+  const empty = $('yarnEmpty')
+  const form = $('yarnForm')
+  const swatch = $('yarnSwatch')
+  const hexInput = $<HTMLInputElement>('yarnHex')
+  const svArea = $('yarnSv')
+  const svMarker = svArea.querySelector<HTMLElement>('.svMarker')!
+  const hueBar = $('yarnHue')
+  const hueMarker = hueBar.querySelector<HTMLElement>('.hueMarker')!
+  const note = $('yarnNote')
+  const deleteBtn = $<HTMLButtonElement>('yarnDeleteBtn')
+  const addBtn = $<HTMLButtonElement>('yarnAddBtn')
+
+  /** The yarn shown on the right, by its color. */
+  let selected: string | null = null
+  let hsv: Hsv = { h: 0, s: 0, v: 0 }
+  /** The selected yarn was changed already: later changes join its undo step. */
+  let changed = false
+
+  /** The pattern's slots (0-based) that knit with `color`. */
+  const slotsOf = (color: string) => app.threads.slice(0, app.colors).flatMap((t, i) => (t === color ? [i] : []))
+
+  const tile = (color: string, label: string, mark = '') =>
+    `<button class="yarnTile${color === selected ? ' selected' : ''}" data-yarn="${color}" title="${color}">
+      <span class="sw" style="background:${color}"></span>
+      <span class="label"><span>${label}</span><span class="mark">${mark}</span></span>
+    </button>`
+
+  const render = () => {
+    const n = app.catalog.length
+    count.textContent = `${n} ${n === 1 ? 'yarn' : 'yarns'} in your catalog`
+    used.innerHTML = app.threads
+      .slice(0, app.colors)
+      .map((t, i) => tile(t, `${i + 1} · ${t}`, app.catalog.includes(t) ? '' : 'not in catalog'))
+      .join('')
+    list.innerHTML = sortByHue(app.catalog)
+      .map((c) => tile(c, c, slotsOf(c).length ? '●' : ''))
+      .join('')
+    renderForm()
+  }
+
+  const renderForm = () => {
+    empty.hidden = selected !== null
+    form.hidden = selected === null
+    if (selected === null) return
+    const { h, s, v } = hsv
+    swatch.style.background = selected
+    svArea.style.background = `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${h}, 100%, 50%)`
+    svMarker.style.left = `${s * 100}%`
+    svMarker.style.top = `${(1 - v) * 100}%`
+    hueMarker.style.left = `${(h / 360) * 100}%`
+    if (document.activeElement !== hexInput) hexInput.value = selected
+    const inCatalog = app.catalog.includes(selected)
+    const slots = slotsOf(selected)
+    note.textContent = [
+      slots.length ? `Color ${slots.map((i) => i + 1).join(' and ')} on this pattern.` : '',
+      inCatalog ? '' : 'Not in your catalog: the picker doesn’t offer it.',
+    ]
+      .filter(Boolean)
+      .join(' ')
+    deleteBtn.hidden = !inCatalog
+    deleteBtn.disabled = app.catalog.length <= 1
+    addBtn.hidden = inCatalog
+  }
+
+  const select = (color: string | null) => {
+    selected = color
+    changed = false
+    if (color) hsv = hexToHsv(color)
+    render()
+  }
+
+  /** The selected yarn becomes `next`, in the catalog and on the pattern. */
+  const recolor = (next: string) => {
+    const old = selected
+    if (old === null || next === old) return
+    // two yarns of one color would be one: keep the old one until the color is free
+    if (app.catalog.includes(next)) {
+      note.textContent = `${next} is already in your catalog.`
+      return
+    }
+    if (app.catalog.includes(old)) app.catalog = app.catalog.map((c) => (c === old ? next : c))
+    for (const slot of slotsOf(old)) {
+      app.recolorThread(slot, next, !changed)
+      changed = true
+    }
+    selected = next
+    render()
+  }
+
+  const fromHsv = () => recolor(hsvToHex(hsv))
+
+  /** A new yarn, a color the catalog doesn't have yet, selected to be changed. */
+  const newYarn = () => {
+    let color = '#808080'
+    for (let i = 0; app.catalog.includes(color) && i < 50; i++)
+      color = hsvToHex({ h: Math.random() * 360, s: 0.5 + Math.random() * 0.4, v: 0.6 + Math.random() * 0.35 })
+    if (app.catalog.includes(color)) return
+    app.catalog = [...app.catalog, color]
+    select(color)
+  }
+
+  const deleteYarn = () => {
+    if (selected === null || app.catalog.length <= 1) return
+    app.catalog = app.catalog.filter((c) => c !== selected)
+    select(null)
+  }
+
+  const resetYarns = async () => {
+    const ok = await ask({
+      title: 'Reset your yarns?',
+      text: 'Your catalog goes back to the default yarns. The pattern keeps knitting with its own.',
+      ok: 'Reset',
+    })
+    if (!ok) return
+    app.catalog = [...DEFAULT_CATALOG]
+    select(null)
+  }
+
+  /** Track a pointer dragged over `el`, reporting its position as fractions of the element. */
+  const dragArea = (el: HTMLElement, onMove: (x: number, y: number) => void) => {
+    const report = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect()
+      onMove(clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1))
+    }
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      el.setPointerCapture(e.pointerId)
+      report(e)
+      el.addEventListener('pointermove', report)
+      el.addEventListener('pointerup', () => el.removeEventListener('pointermove', report), { once: true })
+    })
+  }
+
+  // ---- listeners
+
+  for (const tiles of [used, list])
+    tiles.addEventListener('click', (e) => {
+      const yarn = (e.target as HTMLElement).closest<HTMLElement>('[data-yarn]')?.dataset.yarn
+      if (yarn) select(yarn)
+    })
+  dragArea(svArea, (x, y) => {
+    hsv = { ...hsv, s: x, v: 1 - y }
+    fromHsv()
+    renderForm()
+  })
+  dragArea(hueBar, (x) => {
+    hsv = { ...hsv, h: Math.min(x * 360, 359.9) }
+    fromHsv()
+    renderForm()
+  })
+  hexInput.addEventListener('input', () => {
+    const c = normalizeColor(hexInput.value)
+    if (!c) return
+    hsv = hexToHsv(c)
+    recolor(c)
+  })
+  hexInput.addEventListener('blur', () => renderForm())
+  $('yarnNewBtn').addEventListener('click', newYarn)
+  $('yarnResetBtn').addEventListener('click', resetYarns)
+  deleteBtn.addEventListener('click', deleteYarn)
+  addBtn.addEventListener('click', () => {
+    if (selected === null || app.catalog.includes(selected)) return
+    app.catalog = [...app.catalog, selected]
+    render()
+  })
+
+  const open = (color: string | null = null) => {
+    modal.hidden = false
+    select(color)
+  }
+
+  const close = () => {
+    if (modal.hidden) return
+    modal.hidden = true
+    app.closed()
+  }
+  $('yarnsCloseBtn').addEventListener('click', close)
+
+  return {
+    open,
+    close,
+    get isOpen() {
+      return !modal.hidden
+    },
+  }
+}

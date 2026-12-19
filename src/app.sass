@@ -423,59 +423,15 @@ $rail-width: 64px
     #threadSwatches
       display: grid
       grid-template-columns: repeat(4, 48px)
-    #yarnEditor
-      width: 192px
+    // to the yarns view
+    button.manage
+      width: 100%
+      height: 36px
       margin-top: 8px
-      &[hidden]
-        display: none
-      #svArea, #hueBar
-        position: relative
-        border: 1px solid #fafafa
-        box-sizing: border-box
-        cursor: crosshair
-        touch-action: none
-      #svArea
-        height: 144px
-      #hueBar
-        height: 24px
-        margin-top: 8px
-        background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)
-      #svMarker, #hueMarker
-        position: absolute
-        pointer-events: none
-        border: 2px solid #fafafa
-        box-shadow: 0 0 0 1px #111
-      #svMarker
-        width: 10px
-        height: 10px
-        border-radius: 50%
-        transform: translate(-50%, -50%)
-      #hueMarker
-        top: -3px
-        bottom: -3px
-        width: 4px
-        transform: translateX(-50%)
-      .row
-        display: flex
-        margin-top: 8px
-        button
-          flex: none
-          width: 48px
-      #hexInput
-        flex: 1
-        min-width: 0
-        height: 48px
-        box-sizing: border-box
-        padding: 0 8px
-        border: 1px solid #fafafa
-        background: #111
-        color: #fafafa
-        font: 18px Inconsolata
-        outline: none
+      font: 15px Inconsolata
+      line-height: normal
     .swatch
       flex: none
-      &.add
-        font-size: 24px
       &.selected
         box-shadow: inset 0 0 0 2px #111, inset 0 0 0 4px #fafafa
 
@@ -1294,3 +1250,118 @@ $rail-width: 64px
         border: 1px solid #38ee88
         color: #38ee88
         padding: 0 6px
+
+// the yarns view: tiles of the pattern's yarns and the catalog, the selected yarn's color on the right
+.modal .dialog.yarns
+  .count
+    font-size: 15px
+    opacity: 0.7
+  h3
+    margin: 20px 0 10px
+    font-size: 13px
+    font-weight: normal
+    letter-spacing: 0.12em
+    text-transform: uppercase
+    opacity: 0.6
+  .note
+    font-size: 14px
+    opacity: 0.75
+  .do
+    display: flex
+    align-items: center
+    gap: 8px
+    .spacer
+      flex: 1
+  button.quiet
+    border-color: #555
+    opacity: 0.8
+  .yarnsBody
+    flex: 1
+    min-height: 0
+    display: flex
+  .yarnsMain
+    flex: 1
+    min-width: 0
+    overflow-y: auto
+    padding: 16px 20px
+  .yarnTiles
+    display: grid
+    grid-template-columns: repeat(auto-fill, 128px)
+    gap: 12px
+  button.yarnTile
+    height: auto
+    padding: 0
+    display: flex
+    flex-direction: column
+    border-color: #444
+    text-align: left
+    .sw
+      display: block
+      height: 56px
+    .label
+      display: flex
+      justify-content: space-between
+      gap: 6px
+      padding: 6px 8px
+      font-size: 14px
+    .mark
+      opacity: 0.6
+      font-size: 12px
+    &:hover:not(:disabled)
+      background: #222
+    &.selected
+      outline: 2px solid #fafafa
+      outline-offset: 2px
+  .yarnEdit
+    flex: none
+    width: 360px
+    overflow-y: auto
+    padding: 0 20px 16px
+    border-left: 1px solid #333
+    .bigSwatch
+      height: 96px
+      border: 1px solid #fafafa
+      margin-bottom: 14px
+    .hexField
+      display: flex
+      align-items: center
+      gap: 12px
+      margin-bottom: 12px
+      font-size: 15px
+      input
+        flex: 1
+        height: 32px
+        box-sizing: border-box
+        padding: 0 8px
+        border: 1px solid #555
+        background: #111
+        color: #fafafa
+        font: 15px Inconsolata
+        outline: none
+    .svArea, .hueBar
+      position: relative
+      border: 1px solid #fafafa
+      box-sizing: border-box
+      cursor: crosshair
+      touch-action: none
+    .svArea
+      height: 180px
+    .hueBar
+      height: 20px
+      margin-top: 8px
+      background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)
+    .svMarker, .hueMarker
+      position: absolute
+      pointer-events: none
+      border: 2px solid #fafafa
+      box-shadow: 0 0 0 1px #111
+    .svMarker
+      width: 10px
+      height: 10px
+      border-radius: 50%
+      transform: translate(-50%, -50%)
+    .hueMarker
+      top: -3px
+      bottom: -3px
+      width: 4px
+      transform: translateX(-50%)

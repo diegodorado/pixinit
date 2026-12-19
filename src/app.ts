@@ -13,6 +13,7 @@ import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
 import { type Held, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
 import { createMachinePage } from './machine-page.ts'
+import { createYarnsPage } from './yarns-page.ts'
 import { FIRST_NUMBER, patternsIn } from './machines/brother/compose.ts'
 import { CanvasLink, working } from './machines/brother/draft.ts'
 import {
@@ -111,11 +112,15 @@ const loadCatalog = () => {
 }
 let catalog = loadCatalog()
 
+const setCatalog = (next: string[]) => {
+  catalog = [...new Set(next)]
+  localStorage.setItem('yarns', JSON.stringify(catalog))
+}
+
 const addYarn = (color: string) => {
   const c = normalizeColor(color)
   if (!c || catalog.includes(c)) return
-  catalog = [...catalog, c]
-  localStorage.setItem('yarns', JSON.stringify(catalog))
+  setCatalog([...catalog, c])
 }
 
 // ui state
@@ -982,9 +987,34 @@ const picker = createThreadPicker({
     updateSelectedColor()
     render()
   },
-  addYarn: (c) => addYarn(c),
+  manageYarns: (color) => setView('yarns', true, color),
 })
 const closeThreadPicker = () => picker.close()
+
+// --- the yarns view (yarns-page.ts): the catalog, and changing a yarn's color
+
+const yarnsPage = createYarnsPage({
+  get catalog() {
+    return catalog
+  },
+  set catalog(next) {
+    setCatalog(next)
+  },
+  get threads() {
+    return threads
+  },
+  get colors() {
+    return colors
+  },
+  recolorThread(slot, color, newStep) {
+    if (newStep) checkpoint()
+    threads = threads.map((t, i) => (i === slot ? color : t))
+    updateSelectedColor()
+    render()
+    saveState()
+  },
+  closed: () => viewClosed('yarns'),
+})
 
 const LONG_PRESS_MS = 500
 const DRAG_THRESHOLD = 8
@@ -1114,8 +1144,8 @@ const importDialog = createImportDialog({
 
 // ---- views: drawing, and full-page views over it, opened from the right toolbar ----
 
-type ViewId = 'draw' | 'import' | 'machine'
-const VIEWS: ViewId[] = ['draw', 'import', 'machine']
+type ViewId = 'draw' | 'import' | 'machine' | 'yarns'
+const VIEWS: ViewId[] = ['draw', 'import', 'machine', 'yarns']
 let view: ViewId = 'draw'
 
 const viewFromUrl = (): ViewId => {
@@ -1147,7 +1177,7 @@ const writeViewUrl = (push: boolean) => {
  * needs a picture (held, or shown as it is): without one, it's the drawing (the import button opens
  * the file picker instead).
  */
-const setView = (next: ViewId, push = true) => {
+const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   if (next === 'import' && !importedImage && !importDialog.isOpen) next = 'draw'
   if (next === view) return
   const prev = view
@@ -1158,9 +1188,11 @@ const setView = (next: ViewId, push = true) => {
     finishImport(true)
   }
   if (prev === 'machine') machinePage.close()
+  if (prev === 'yarns') yarnsPage.close()
   closeThreadPicker()
   if (next === 'import' && !importDialog.isOpen) importDialog.open(false)
   if (next === 'machine') machinePage.open(machine)
+  if (next === 'yarns') yarnsPage.open(yarn)
   updateViewButtons()
   writeViewUrl(push)
 }
@@ -1407,6 +1439,10 @@ const init = () => {
     if (e.key !== 'Escape') return
     if (machinePage.isOpen) {
       machinePage.close()
+      return
+    }
+    if (yarnsPage.isOpen) {
+      yarnsPage.close()
       return
     }
     if (importDialog.isOpen) {
