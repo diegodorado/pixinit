@@ -33,6 +33,7 @@ import {
   encodeState,
   type PatternState,
   moveSlot,
+  pickThread,
   reduceColors,
   resample,
   toRgba,
@@ -1048,6 +1049,18 @@ const yarnsPage = createYarnsPage({
   recolorThread(slot, color, newStep) {
     if (newStep) checkpoint()
     threads = threads.map((t, i) => (i === slot ? color : t))
+    updateSelectedColor()
+    render()
+    saveState()
+  },
+  moveSlot: (from, to) => {
+    checkpoint()
+    reorderSlot(from, to)
+    saveState()
+  },
+  useThread: (slot, color) => {
+    checkpoint()
+    threads = pickThread(threads, slot, color)
     updateSelectedColor()
     render()
     saveState()

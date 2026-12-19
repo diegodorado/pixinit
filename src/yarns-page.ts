@@ -4,6 +4,11 @@
 // Changing a yarn's color changes it in the catalog and, if the pattern knits with it, on the
 // pattern too (one undo step for each yarn picked and changed). Deleting a yarn takes it out of
 // the catalog only: the pattern keeps knitting with it.
+//
+// As on the rail, the pattern's yarns can be reordered (the stitches go with their yarn: the
+// picture stays, the machine's order changes) and replaced by another yarn (the stitches stay and
+// take its color; a yarn the pattern already knits with swaps places). From the panel (Position,
+// Use as color) or by dragging: a pattern yarn onto another position, a catalog yarn onto a color.
 import { ask } from './ask.ts'
 import { type Hsv, hexToRgb, hexToHsv, hsvToHex } from './color.ts'
 import { KnitRenderer } from './knit-render.ts'
@@ -24,6 +29,10 @@ export interface YarnsHost {
   setColors(n: number): void
   /** Knit slot `slot` with `color`; `newStep` starts an undo step (the first change of a yarn). */
   recolorThread(slot: number, color: string, newStep: boolean): void
+  /** Move the yarn of slot `from` to slot `to`, its stitches with it (one undo step). */
+  moveSlot(from: number, to: number): void
+  /** Knit slot `slot` with `color`; the slot already knitting it, if any, takes the old one (one undo step). */
+  useThread(slot: number, color: string): void
   closed(): void
 }
 
@@ -43,6 +52,7 @@ export function createYarnsPage(app: YarnsHost) {
   const hueBar = $('yarnHue')
   const hueMarker = hueBar.querySelector<HTMLElement>('.hueMarker')!
   const note = $('yarnNote')
+  const slotsEl = $('yarnSlots')
   const deleteBtn = $<HTMLButtonElement>('yarnDeleteBtn')
   const addBtn = $<HTMLButtonElement>('yarnAddBtn')
 
@@ -57,8 +67,9 @@ export function createYarnsPage(app: YarnsHost) {
   /** The pattern's slots (0-based) that knit with `color`. */
   const slotsOf = (color: string) => app.threads.slice(0, app.colors).flatMap((t, i) => (t === color ? [i] : []))
 
-  const tile = (color: string, label: string, mark = '') =>
-    `<button class="yarnTile${color === selected ? ' selected' : ''}" data-yarn="${color}" title="${color}">
+  /** A yarn's tile; on the pattern it has its slot, and both kinds can be dragged onto a slot. */
+  const tile = (color: string, label: string, mark = '', slot: number | null = null) =>
+    `<button class="yarnTile${color === selected ? ' selected' : ''}" data-yarn="${color}"${slot === null ? '' : ` data-slot="${slot}"`} title="${color}" draggable="true">
       <span class="sw" style="background:${color}"></span>
       <span class="label"><span>${label}</span><span class="mark">${mark}</span></span>
     </button>`
@@ -71,7 +82,7 @@ export function createYarnsPage(app: YarnsHost) {
       .join('')
     used.innerHTML = app.threads
       .slice(0, app.colors)
-      .map((t, i) => tile(t, `${i + 1} · ${t}`, app.catalog.includes(t) ? '' : 'not in catalog'))
+      .map((t, i) => tile(t, `${i + 1} · ${t}`, app.catalog.includes(t) ? '' : 'not in catalog', i))
       .join('')
     list.innerHTML = sortByHue(app.catalog)
       .map((c) => tile(c, c, slotsOf(c).length ? '●' : ''))
@@ -92,8 +103,8 @@ export function createYarnsPage(app: YarnsHost) {
     if (document.activeElement !== hexInput) hexInput.value = selected
     const inCatalog = app.catalog.includes(selected)
     const slots = slotsOf(selected)
+    renderSlots(slots[0] ?? null)
     note.textContent = [
-      slots.length ? `Color ${slots.map((i) => i + 1).join(' and ')} on this pattern.` : '',
       inCatalog ? '' : 'Not in your catalog: the picker doesn’t offer it.',
       clash ? `${clash} is another yarn of your catalog.` : '',
     ]
@@ -102,6 +113,33 @@ export function createYarnsPage(app: YarnsHost) {
     deleteBtn.hidden = !inCatalog
     deleteBtn.disabled = app.catalog.length <= 1
     addBtn.hidden = inCatalog
+  }
+
+  /** Position (a pattern yarn) and Use as color: each color button shows the yarn it knits now. */
+  const renderSlots = (slot: number | null) => {
+    const n = app.colors
+    const position =
+      slot === null
+        ? ''
+        : `<div class="row"><span class="what">Position</span>
+            <button data-move="-1" ${slot === 0 ? 'disabled' : ''} title="Earlier (the stitches go with it)"><i class="las la-angle-left"></i></button>
+            <span class="pos">${slot + 1} of ${n}</span>
+            <button data-move="1" ${slot === n - 1 ? 'disabled' : ''} title="Later (the stitches go with it)"><i class="las la-angle-right"></i></button>
+          </div>`
+    const use = app.threads
+      .slice(0, n)
+      .map(
+        (t, i) =>
+          `<button class="use${i === slot ? ' current' : ''}" data-use="${i}" ${i === slot ? 'disabled' : ''} title="${
+            i === slot
+              ? `Color ${i + 1} is this yarn`
+              : slot === null
+                ? `Knit color ${i + 1} with this yarn instead of ${t}`
+                : `Swap with color ${i + 1} (${t})`
+          }"><span class="sw" style="background:${t}"></span>${i + 1}</button>`,
+      )
+      .join('')
+    slotsEl.innerHTML = `${position}<div class="row"><span class="what">${slot === null ? 'Use as color' : 'Swap with'}</span>${use}</div>`
   }
 
   /** The yarn knitted: a few rows of stitches at the default stitch ratio, as on the canvas. */
@@ -194,6 +232,68 @@ export function createYarnsPage(app: YarnsHost) {
     const n = (e.target as HTMLElement).closest<HTMLElement>('[data-colors]')?.dataset.colors
     if (n) app.setColors(Number(n))
   })
+  slotsEl.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button')
+    if (!b || b.disabled || selected === null) return
+    const slot = slotsOf(selected)[0]
+    if (b.dataset.move) app.moveSlot(slot, slot + Number(b.dataset.move))
+    else if (b.dataset.use) app.useThread(Number(b.dataset.use), selected)
+    render()
+  })
+
+  // ---- dragging: a pattern yarn to another position, or a catalog yarn onto a color
+
+  /** What is being dragged: a pattern slot (to move), or a catalog yarn (to use). */
+  let dragging: { slot: number } | { yarn: string } | null = null
+  const tileOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.yarnTile')
+  const clearDrop = () => {
+    for (const t of used.querySelectorAll('.dropMove, .dropUse')) t.classList.remove('dropMove', 'dropUse')
+  }
+  used.addEventListener('dragstart', (e) => {
+    const slot = tileOf(e)?.dataset.slot
+    if (slot === undefined) return
+    dragging = { slot: Number(slot) }
+    e.dataTransfer!.effectAllowed = 'move'
+    e.dataTransfer!.setData('text/plain', app.threads[Number(slot)])
+  })
+  list.addEventListener('dragstart', (e) => {
+    const yarn = tileOf(e)?.dataset.yarn
+    if (!yarn) return
+    dragging = { yarn }
+    e.dataTransfer!.effectAllowed = 'copy'
+    e.dataTransfer!.setData('text/plain', yarn)
+  })
+  for (const tiles of [used, list])
+    tiles.addEventListener('dragend', () => {
+      dragging = null
+      clearDrop()
+    })
+  used.addEventListener('dragover', (e) => {
+    const target = tileOf(e)
+    if (!dragging || target?.dataset.slot === undefined) return
+    e.preventDefault()
+    clearDrop()
+    if ('slot' in dragging && dragging.slot === Number(target.dataset.slot)) return
+    target.classList.add('slot' in dragging ? 'dropMove' : 'dropUse')
+    e.dataTransfer!.dropEffect = 'slot' in dragging ? 'move' : 'copy'
+  })
+  used.addEventListener('dragleave', (e) => {
+    if (!used.contains(e.relatedTarget as Node)) clearDrop()
+  })
+  used.addEventListener('drop', (e) => {
+    const to = tileOf(e)?.dataset.slot
+    if (!dragging || to === undefined) return
+    e.preventDefault()
+    if ('slot' in dragging) {
+      if (dragging.slot !== Number(to)) app.moveSlot(dragging.slot, Number(to))
+    } else {
+      app.useThread(Number(to), dragging.yarn)
+      select(dragging.yarn)
+    }
+    dragging = null
+    render()
+  })
+
   for (const tiles of [used, list])
     tiles.addEventListener('click', (e) => {
       const yarn = (e.target as HTMLElement).closest<HTMLElement>('[data-yarn]')?.dataset.yarn
