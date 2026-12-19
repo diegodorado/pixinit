@@ -1294,6 +1294,24 @@ const reorderSlot = (from: number, to: number) => {
   render()
 }
 
+/** How long a color takes to slide to its new place while another is dragged. */
+const SLIDE_MS = 160
+
+/**
+ * After the color of slot `from` moved to `to`: the ones in between slide one place, from where
+ * they were (the dragged one follows the pointer).
+ */
+const slidePalette = (from: number, to: number) => {
+  const step = to > from ? 1 : -1
+  for (let i = from; i !== to; i += step) {
+    const dy = paletteBtns[i + step].offsetTop - paletteBtns[i].offsetTop
+    paletteBtns[i].animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], {
+      duration: SLIDE_MS,
+      easing: 'ease-out',
+    })
+  }
+}
+
 /**
  * Click selects the slot, drag moves it to another position, right click or long press opens
  * the picker for it.
@@ -1341,6 +1359,7 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
     if (to === drag.at) return
     paletteBtns[drag.at].classList.remove('dragging')
     reorderSlot(drag.at, to)
+    slidePalette(drag.at, to)
     drag.at = to
     paletteBtns[to].classList.add('dragging')
   })

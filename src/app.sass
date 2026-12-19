@@ -1084,11 +1084,14 @@ $rail-width: 64px
     line-height: 48px
     &:hover
       background: #333
+    // the color being drawn with: a white ring, dark on both sides so it shows on any yarn
     &.selected
       box-shadow: inset 2px 2px 0 #111,inset -2px -2px 0 #111
       &:after
-        border: 2px dashed #fff
+        box-sizing: border-box
         height: 44px
+        border: 2px solid #fafafa
+        box-shadow: inset 0 0 0 1px #111
 
 
 
@@ -1336,8 +1339,6 @@ $rail-width: 64px
     // the pattern yarn being dragged: the place it would go
     &.dragSource
       opacity: 0.3
-      outline: 1px dashed #888
-      outline-offset: 3px
   .yarnEdit
     flex: none
     width: 360px
