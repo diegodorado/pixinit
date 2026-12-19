@@ -1061,10 +1061,10 @@ $rail-width: 64px
   .palette
     position: relative
     touch-action: none
+    // the color being dragged: a little bigger, over the others (its own ring is enough)
     &.dragging
-      outline: 2px solid #fafafa
-      outline-offset: 2px
       z-index: 1
+      transform: scale(1.08)
     &:after
       display: block
       content: ""
