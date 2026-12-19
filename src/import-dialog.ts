@@ -1,8 +1,9 @@
-// The import dialog, both stages always in view. 1, Image: the view (zoom, pan, rotation, always
-// first), then the image steps (can be turned off and reordered), each with a knob and an eye,
-// beside the image before the colors. 2, Stitches: size, stitch ratio, how many colors, yarns from
-// the picture or the catalog, the dithering, the outline and the cleanup, beside the final stitches. Opened by every import;
-// everything in it is one undo step, which Cancel (in the app) takes back.
+// The import view: one preview on the left, the picture (after the transform and the preprocess)
+// or the stitches knitted, and the controls on the right: Transform (zoom, pan, rotation) and
+// Preprocess (the image steps: turned on or off, reordered, each with a knob), both folded; then
+// the stitches: size, stitch ratio, how many colors, the dithering, the outline, the cleanup and
+// the yarns. Opened by every import; everything in it is one undo step, which Cancel (in the app)
+// takes back.
 import {
   type Held,
   type Indexed,
@@ -116,7 +117,8 @@ export function createImportDialog(app: ImportHost) {
   const importPreview = $<HTMLCanvasElement>('importPreview')
   const stepPreview = $<HTMLCanvasElement>('stepPreview')
   const previewLabel = $('previewLabel')
-  const stitchLabel = $('stitchLabel')
+  const previewModes = $('previewModes')
+  const stepsSummary = $('stepsSummary')
   const stepList = $('stepList')
   const viewList = $('viewList')
   const viewSummary = $('viewSummary')
@@ -125,8 +127,8 @@ export function createImportDialog(app: ImportHost) {
   const matchRows = $('matchRows')
   const matchAddAllBtn = $<HTMLButtonElement>('matchAddAllBtn')
 
-  /** The image step whose output the stage 1 preview shows ('view': before the steps); null for all of them. */
-  let previewStep: ImageStepId | 'view' | null = null
+  /** What the preview shows: the picture after the preprocess, or the stitches knitted. */
+  let mode: 'picture' | 'knit' = 'knit'
 
   const currentMatches = () => (app.held ? yarnMatches(app.held.colors, app.threads, app.colors) : [])
 
@@ -138,10 +140,16 @@ export function createImportDialog(app: ImportHost) {
   const knobInput = (k: Knob) =>
     `<input type="range" data-knob="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" /><span class="value"></span>`
 
-  /**
-   * Paint a preview, fitting half the window's height (over its stage's controls) and keeping the
-   * pattern's shape on screen.
-   */
+  /** The CSS size that fits the preview area, keeping `ratio` (width / height on screen). */
+  const fitPreview = (ratio: number) => {
+    const area = importPreview.parentElement!
+    const boxW = Math.max(200, area.clientWidth)
+    const boxH = Math.max(200, area.clientHeight)
+    const w = Math.min(boxW, boxH * ratio)
+    return { w, h: w / ratio }
+  }
+
+  /** Paint the picture preview, fitting the preview area and keeping its shape on screen. */
   const paintPreview = (
     target: HTMLCanvasElement,
     rgba: ArrayLike<number>,
@@ -155,10 +163,9 @@ export function createImportDialog(app: ImportHost) {
     const image = context.createImageData(w, h)
     image.data.set(rgba)
     context.putImageData(image, 0, 0)
-    const boxH = Math.max(200, (window.innerHeight - 200) / 2)
-    const cssW = Math.min(380, boxH * ratio)
-    target.style.width = `${cssW}px`
-    target.style.height = `${cssW / ratio}px`
+    const fit = fitPreview(ratio)
+    target.style.width = `${fit.w}px`
+    target.style.height = `${fit.h}px`
   }
 
   /** The stitches knitted, as on the drawing canvas (same shader), at the preview's size. */
@@ -168,19 +175,36 @@ export function createImportDialog(app: ImportHost) {
     importPattern.width = app.width
     importPattern.height = app.height
     app.drawPattern(getContext(importPattern), app.threads)
-    const ratio = app.width / (app.height * app.aspect)
-    const boxH = Math.max(200, (window.innerHeight - 200) / 2)
-    const cssW = Math.min(380, boxH * ratio)
-    importPreview.style.width = `${cssW}px`
-    importPreview.style.height = `${cssW / ratio}px`
-    importKnit.draw(importPattern, cssW, cssW / ratio)
+    const fit = fitPreview(app.width / (app.height * app.aspect))
+    importPreview.style.width = `${fit.w}px`
+    importPreview.style.height = `${fit.h}px`
+    importKnit.draw(importPattern, fit.w, fit.h)
   }
 
-  /** Both previews: the image after the previewed step (or all of them), and the final stitches. */
+  /** The preview mode's buttons and canvas, and the line under it. */
+  const showMode = () => {
+    const picture = mode === 'picture' && !indexed
+    for (const b of previewModes.querySelectorAll<HTMLElement>('[data-mode]'))
+      b.classList.toggle('selected', b.dataset.mode === (picture ? 'picture' : 'knit'))
+    previewModes.hidden = indexed
+    stepPreview.hidden = !picture
+    importPreview.hidden = picture
+    previewLabel.textContent = picture
+      ? 'Drag to pan, scroll to zoom'
+      : `${app.width} × ${app.height} stitches, ${app.colors} colors`
+  }
+
+  /** The preview (the picture, or the stitches knitted) and the yarn rows. */
   const renderImportPreview = () => {
     const held = app.held
     if (!held) return
-    const { rgba, W, H, box } = pipelineImage(held, app, previewStep ?? undefined)
+    showMode()
+    renderMatchRows()
+    if (mode === 'knit') {
+      paintKnitPreview()
+      return
+    }
+    const { rgba, W, H, box } = pipelineImage(held, app)
     if (held.pixelated) paintPreview(stepPreview, rgba, W, H)
     else {
       // the picture as it is, with what the pattern's shape leaves out dimmed
@@ -192,18 +216,6 @@ export function createImportDialog(app: ImportHost) {
       context.fillRect(0, box.y, box.x, box.h)
       context.fillRect(box.x + box.w, box.y, W - box.x - box.w, box.h)
     }
-    previewLabel.textContent =
-      previewStep === 'view'
-        ? 'Before the steps · drag to pan, scroll to zoom'
-        : previewStep
-          ? `After “${IMAGE_STEP_INFO[previewStep].label}”`
-          : 'After all the steps that are on · drag to pan, scroll to zoom'
-    for (const li of stepList.children as HTMLCollectionOf<HTMLElement>)
-      li.classList.toggle('previewing', li.dataset.step === previewStep)
-    imageControls.querySelector('.viewGroup > summary')!.classList.toggle('previewing', previewStep === 'view')
-    paintKnitPreview()
-    stitchLabel.textContent = `${app.width} × ${app.height} stitches, ${app.colors} colors`
-    renderMatchRows()
   }
 
   const renderMatchRows = () => {
@@ -232,18 +244,16 @@ export function createImportDialog(app: ImportHost) {
     matchAddAllBtn.disabled = !matches.some((m) => m.exact && m.distance >= SAME_COLOR)
   }
 
-  /** Stage 1 rows: the view (fixed, always on, in its collapsible group), then the image steps in their order, each with a drag handle. */
+  /** The Transform rows (zoom, pan, rotation), and the Preprocess rows in their order, each with a drag handle. */
   const buildStepList = () => {
     const held = app.held!
-    const eye = (id: string, title: string) =>
-      `<button class="eye" data-eye="${id}" title="${title}"><i class="las la-eye"></i></button>`
     const viewRows = VIEW_INFO.map(
       (k) =>
-        `<li data-view="${k.key}" title="${k.hint}"><span class="handle fixed"></span><span class="eyeSpace"></span><span class="name">${k.label}</span><span class="control"><input type="range" data-view-knob="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" /><span class="value"></span></span><span class="note"><button class="reset" data-reset="${k.key}" title="Reset"><i class="las la-undo"></i></button></span></li>`,
+        `<li data-view="${k.key}" title="${k.hint}"><span class="handle fixed"></span><span class="name">${k.label}</span><span class="control"><input type="range" data-view-knob="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" /><span class="value"></span></span><span class="note"><button class="reset" data-reset="${k.key}" title="Reset"><i class="las la-undo"></i></button></span></li>`,
     )
     const stepRow = (id: ImageStepId) => {
       const info = IMAGE_STEP_INFO[id]
-      return `<li data-step="${id}" title="${info.hint}"><span class="handle" title="Drag to reorder"><i class="las la-grip-lines"></i></span>${eye(id, 'Preview after this step')}<label class="name"><input type="checkbox" data-toggle="${id}" /> ${info.label}</label><span class="control">${knobInput(info.knob)}</span><span class="note"></span></li>`
+      return `<li data-step="${id}" title="${info.hint}"><span class="handle" title="Drag to reorder"><i class="las la-grip-lines"></i></span><label class="name"><input type="checkbox" data-toggle="${id}" /> ${info.label}</label><span class="control">${knobInput(info.knob)}</span><span class="note"></span></li>`
     }
     viewList.innerHTML = viewRows.join('')
     stepList.innerHTML = validOrder(held.settings.order).map(stepRow).join('')
@@ -377,6 +387,9 @@ export function createImportDialog(app: ImportHost) {
         : ''
       li.classList.toggle('off', !on)
     }
+    // the group's line, for when it's closed: the steps that are on
+    const on = validOrder(held.settings.order).filter((id) => isOn(held.settings, id))
+    stepsSummary.textContent = on.length ? on.map((id) => IMAGE_STEP_INFO[id].label).join(' · ') : 'none'
   }
 
   const updateStitchControls = () => {
@@ -512,7 +525,6 @@ export function createImportDialog(app: ImportHost) {
    * to the importer instead.
    */
   const openIndexed = (ix: Indexed, process: () => void) => {
-    previewStep = null
     app.closeThreadPicker()
     useIndexed(ix)
     setIndexed(true)
@@ -522,13 +534,12 @@ export function createImportDialog(app: ImportHost) {
     app.opened()
     $('indexedSize').textContent = `${ix.width} × ${ix.height} stitches, ${ix.colors.length} colors`
     renderIndexedYarns()
+    showMode()
     paintKnitPreview()
-    stitchLabel.textContent = `${app.width} × ${app.height} stitches, ${app.colors} colors`
   }
 
   const openImportDialog = (rerun = false) => {
     setIndexed(false)
-    previewStep = null
     app.closeThreadPicker()
     // shown first, so switching to the view doesn't open it again
     importModal.hidden = false
@@ -681,12 +692,17 @@ export function createImportDialog(app: ImportHost) {
     if (target.closest('summary button')) e.preventDefault()
     const reset = target.closest<HTMLElement>('[data-reset]')?.dataset.reset as keyof View | undefined
     if (reset && app.held) changeView({ ...app.held.view, [reset]: NO_VIEW[reset] })
-    const eye = target.closest<HTMLElement>('[data-eye]')
-    if (!eye) return
-    const id = eye.dataset.eye as ImageStepId | 'view'
-    previewStep = previewStep === id ? null : id
+  })
+  previewModes.addEventListener('click', (e) => {
+    const next = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]')?.dataset.mode as typeof mode | undefined
+    if (!next || next === mode) return
+    mode = next
     renderImportPreview()
   })
+  // the preview fills its area: again when the window changes
+  new ResizeObserver(() => {
+    if (!importModal.hidden) (indexed ? paintKnitPreview : renderImportPreview)()
+  }).observe(importPreview.parentElement!)
   setupStepDrag()
   setupPreviewPan()
   // size: on Enter, blur or the arrows (typing digit by digit would rerun at every partial number)

@@ -157,28 +157,30 @@
           <button id="importReplaceBtn" title="The pattern on the canvas becomes the picture">Replace</button>
           <button id="importDoneBtn" class="primary">Done</button>
         </header>
-        <div class="stages">
-        <section class="stage">
-          <figure class="preview">
-            <canvas id="stepPreview"></canvas>
-            <figcaption id="previewLabel"></figcaption>
-          </figure>
+        <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
+        <div class="importBody">
+          <div class="previewArea">
+            <div id="previewModes" class="choices previewModes">
+              <button data-mode="picture" title="The picture after the transform and the preprocess · drag to pan, scroll to zoom">Picture</button>
+              <button data-mode="knit" title="The stitches, knitted">Knitted</button>
+            </div>
+            <figure class="preview">
+              <canvas id="stepPreview" hidden></canvas>
+              <canvas id="importPreview"></canvas>
+            </figure>
+            <p id="previewLabel" class="previewLabel"></p>
+          </div>
           <div class="controls">
             <div id="imageControls">
               <details class="group viewGroup">
-                <summary title="Zoom, pan and rotate the picture (or drag and scroll on the preview)"><span class="handle fixed"></span><button class="eye" data-eye="view" title="Preview before the steps"><i class="las la-eye"></i></button><span class="name">Transform</span><span id="viewSummary" class="value"></span></summary>
+                <summary title="Zoom, pan and rotate the picture (or drag and scroll on the picture)"><span class="name">Transform</span><span id="viewSummary" class="value"></span></summary>
                 <ul id="viewList" class="steps"></ul>
               </details>
-              <ul id="stepList" class="steps" title="Turn the steps on or off and drag them to reorder; the eye shows the image after a step"></ul>
+              <details class="group stepsGroup">
+                <summary title="Filters on the picture before it becomes stitches: turn them on or off, drag to reorder"><span class="name">Preprocess</span><span id="stepsSummary" class="value"></span></summary>
+                <ul id="stepList" class="steps"></ul>
+              </details>
             </div>
-          </div>
-        </section>
-        <section class="stage">
-          <figure class="preview">
-            <canvas id="importPreview"></canvas>
-            <figcaption id="stitchLabel"></figcaption>
-          </figure>
-          <div class="controls">
             <div id="indexedNote" class="indexedNote" hidden>
               <p>This picture is already a pattern: <span id="indexedSize"></span>, one pixel per stitch. Knitted, it looks like this.</p>
               <div class="yarnsFrom"><span class="name">Yarns</span><span id="indexedYarnsFrom" class="choices"></span></div>
@@ -190,7 +192,6 @@
             <button id="matchAddAllBtn" class="addAll" title="Add every color to your catalog and knit with them">Add all</button>
             <ul id="matchRows" class="matches"></ul>
           </div>
-        </section>
         </div>
       </div>
     </div>
