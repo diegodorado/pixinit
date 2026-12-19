@@ -5,9 +5,13 @@
 // pattern too (one undo step for each yarn picked and changed). Deleting a yarn takes it out of
 // the catalog only: the pattern keeps knitting with it.
 import { ask } from './ask.ts'
-import { type Hsv, hexToHsv, hsvToHex } from './color.ts'
-import { DEFAULT_CATALOG, normalizeColor, sortByHue } from './pattern.ts'
+import { type Hsv, hexToRgb, hexToHsv, hsvToHex } from './color.ts'
+import { KnitRenderer } from './knit-render.ts'
+import { DEFAULT_ASPECT, DEFAULT_CATALOG, normalizeColor, sortByHue } from './pattern.ts'
 import { $, clamp } from './util.ts'
+
+/** Stitches across the knitted swatch of the selected yarn. */
+const SWATCH_STITCHES = 14
 
 /** What the view reads and changes of the app. */
 export interface YarnsHost {
@@ -28,7 +32,8 @@ export function createYarnsPage(app: YarnsHost) {
   const list = $('yarnsList')
   const empty = $('yarnEmpty')
   const form = $('yarnForm')
-  const swatch = $('yarnSwatch')
+  const swatch = $<HTMLCanvasElement>('yarnSwatch')
+  const swatchKnit = new KnitRenderer(swatch)
   const hexInput = $<HTMLInputElement>('yarnHex')
   const svArea = $('yarnSv')
   const svMarker = svArea.querySelector<HTMLElement>('.svMarker')!
@@ -43,6 +48,8 @@ export function createYarnsPage(app: YarnsHost) {
   let hsv: Hsv = { h: 0, s: 0, v: 0 }
   /** The selected yarn was changed already: later changes join its undo step. */
   let changed = false
+  /** A color picked that another yarn has: the selected one keeps its color, and the note says why. */
+  let clash: string | null = null
 
   /** The pattern's slots (0-based) that knit with `color`. */
   const slotsOf = (color: string) => app.threads.slice(0, app.colors).flatMap((t, i) => (t === color ? [i] : []))
@@ -71,7 +78,7 @@ export function createYarnsPage(app: YarnsHost) {
     form.hidden = selected === null
     if (selected === null) return
     const { h, s, v } = hsv
-    swatch.style.background = selected
+    drawSwatch(selected)
     svArea.style.background = `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent), hsl(${h}, 100%, 50%)`
     svMarker.style.left = `${s * 100}%`
     svMarker.style.top = `${(1 - v) * 100}%`
@@ -82,6 +89,7 @@ export function createYarnsPage(app: YarnsHost) {
     note.textContent = [
       slots.length ? `Color ${slots.map((i) => i + 1).join(' and ')} on this pattern.` : '',
       inCatalog ? '' : 'Not in your catalog: the picker doesn’t offer it.',
+      clash ? `${clash} is another yarn of your catalog.` : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -90,9 +98,23 @@ export function createYarnsPage(app: YarnsHost) {
     addBtn.hidden = inCatalog
   }
 
+  /** The yarn knitted: a few rows of stitches at the default stitch ratio, as on the canvas. */
+  const drawSwatch = (color: string) => {
+    const w = swatch.clientWidth
+    const h = swatch.clientHeight
+    if (!w || !h) return
+    const cols = SWATCH_STITCHES
+    const rows = Math.max(1, Math.round((cols * h) / (w * DEFAULT_ASPECT)))
+    const [r, g, b] = hexToRgb(color)
+    const stitches = new ImageData(cols, rows)
+    for (let i = 0; i < cols * rows; i++) stitches.data.set([r, g, b, 255], i * 4)
+    swatchKnit.draw(stitches, w, h)
+  }
+
   const select = (color: string | null) => {
     selected = color
     changed = false
+    clash = null
     if (color) hsv = hexToHsv(color)
     render()
   }
@@ -102,8 +124,9 @@ export function createYarnsPage(app: YarnsHost) {
     const old = selected
     if (old === null || next === old) return
     // two yarns of one color would be one: keep the old one until the color is free
-    if (app.catalog.includes(next)) {
-      note.textContent = `${next} is already in your catalog.`
+    clash = app.catalog.includes(next) ? next : null
+    if (clash) {
+      renderForm()
       return
     }
     if (app.catalog.includes(old)) app.catalog = app.catalog.map((c) => (c === old ? next : c))
