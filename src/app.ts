@@ -753,10 +753,25 @@ const loadKept = async () => {
 
 // --- the splash (splash.ts): the first thing a visit shows, once per tab
 
+/** The splash was opened from the bar's name (not on load): there is a pattern to go back to. */
+let splashFromBar = false
+
 const leaveSplash = () => sessionStorage.setItem(STARTED_KEY, '1')
 
+/** The bar's name: the splash again, with Continue to the pattern being drawn. */
+const showSplash = async () => {
+  closeThreadPicker()
+  splashFromBar = true
+  await saveStateNow()
+  splash.show(await keptPattern())
+}
+
 const splash = createSplash({
-  blank: leaveSplash,
+  blank: () => {
+    leaveSplash()
+    // back from the bar's name: a new blank pattern (on a first visit the canvas already is one)
+    if (splashFromBar) newPattern()
+  },
   // the splash stays until the import view opens (cancelling the picker comes back to it)
   photo: () => filepicker.click(),
   gallery: () => {
@@ -765,6 +780,8 @@ const splash = createSplash({
   },
   continue: async () => {
     leaveSplash()
+    // from the bar: the pattern is still on the canvas, with its undo
+    if (splashFromBar) return
     await loadKept()
     bindCanvas()
   },
@@ -1514,6 +1531,7 @@ const init = () => {
 
   filepicker.addEventListener('change', handleFileChange)
   serialBtn.addEventListener('click', onSerialClick)
+  $('homeBtn').addEventListener('click', showSplash)
   // the yarns view opens at the yarn being drawn with
   $('yarnsBtn').addEventListener('click', () => setView('yarns', true, threads[paletteIndex]))
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
