@@ -494,8 +494,15 @@ $rail-width: 64px
   // the import's preview switch, in its bar after the title
   .viewBar .previewModes
     display: flex
+    align-items: center
     gap: 4px
-    margin-left: 12px
+    margin-left: 24px
+    padding-left: 24px
+    border-left: 1px solid #333
+    .what
+      margin-right: 8px
+      font-size: 14px
+      opacity: 0.6
     &[hidden]
       display: none
     button
@@ -1469,3 +1476,7 @@ $rail-width: 64px
   border: 1px solid #fafafa
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6)
   pointer-events: none
+
+// no browser focus ring on the views' buttons (as in the bar): a key pressed after a click showed it
+.modal button:focus, .modal button:focus-visible
+  outline: none
