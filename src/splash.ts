@@ -34,6 +34,7 @@ const HEART: Art = {
   colors: { R: '#e8323c', W: '#fafafa' },
 }
 
+/** A face, with sunglasses. */
 const FACE: Art = {
   rows: [
     '..HHHHHH..', //
@@ -41,14 +42,14 @@ const FACE: Art = {
     'HHHHHHHHHH',
     'HHSSSSSSHH',
     'HSSSSSSSSH',
-    'HSSESSESSH',
-    'HSSESSESSH',
+    'HKWKKKWKKH',
+    'HSKKSSKKSH',
     '.SCSSSSCS.',
     '.SSMSSMSS.',
     '..SSMMSS..',
     '...SSSS...',
   ],
-  colors: { H: '#7a4a28', S: '#f2c49b', E: '#111111', C: '#f08a8a', M: '#b8323c' },
+  colors: { H: '#7a4a28', S: '#f2c49b', E: '#111111', C: '#f08a8a', M: '#b8323c', K: '#0a0a0a', W: '#fafafa' },
 }
 
 /**
