@@ -1258,13 +1258,16 @@ $rail-width: 64px
     min-width: 0
     overflow-y: auto
     padding: 16px 20px
-  // where a dragged yarn lands: moved there (its stitches with it), or used for that color
-  .yarnTile.dropMove
-    outline: 2px dashed #fafafa
+  // a catalog yarn dragged: every pattern color can take it, the one under the pointer will
+  .yarnTiles.dropping .yarnTile
+    outline: 2px dashed #38ee88
     outline-offset: 3px
-  .yarnTile.dropUse
-    outline: 2px solid #38ee88
-    outline-offset: 3px
+    &.dropUse
+      outline-style: solid
+      outline-width: 3px
+      transform: scale(1.05)
+  .yarnTile
+    transition: transform 0.1s
   // the selected yarn on the pattern: Position, Use as color / Swap with
   .yarnSlots
     margin: 14px 0 4px
@@ -1323,10 +1326,19 @@ $rail-width: 64px
     .mark
       opacity: 0.6
       font-size: 12px
+    // always light on dark (not the dialog's inverted .selected), hovered or not
+    &, &.selected, &:hover:not(:disabled), &.selected:hover:not(:disabled)
+      background: #111
+      color: #fafafa
     &:hover:not(:disabled)
       background: #222
     &.selected
       outline: 2px solid #fafafa
+      outline-offset: 2px
+    // the pattern yarn being dragged: the place it would go
+    &.dragSource
+      opacity: 0.35
+      outline: 2px dashed #fafafa
       outline-offset: 2px
   .yarnEdit
     flex: none

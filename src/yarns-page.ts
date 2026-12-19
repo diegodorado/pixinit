@@ -241,20 +241,38 @@ export function createYarnsPage(app: YarnsHost) {
     render()
   })
 
-  // ---- dragging: a pattern yarn to another position, or a catalog yarn onto a color
+  // ---- dragging: a pattern yarn to another position (the others make room), or a catalog yarn
+  // onto a color (every color shows it can take it)
 
   /** What is being dragged: a pattern slot (to move), or a catalog yarn (to use). */
   let dragging: { slot: number } | { yarn: string } | null = null
+  /** While a pattern yarn is dragged: the slots in the order shown, the dragged one where it would go. */
+  let order: number[] = []
   const tileOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.yarnTile')
-  const clearDrop = () => {
-    for (const t of used.querySelectorAll('.dropMove, .dropUse')) t.classList.remove('dropMove', 'dropUse')
+  const usedTiles = () => [...used.querySelectorAll<HTMLElement>('.yarnTile')]
+  /** The tiles in `order`, each numbered by where it would be. */
+  const showOrder = () => {
+    for (const t of usedTiles()) {
+      const at = order.indexOf(Number(t.dataset.slot))
+      t.style.order = `${at}`
+      t.querySelector('.label > span')!.textContent = `${at + 1} · ${t.dataset.yarn}`
+    }
+  }
+  const endDrag = () => {
+    dragging = null
+    used.classList.remove('dropping')
+    render()
   }
   used.addEventListener('dragstart', (e) => {
-    const slot = tileOf(e)?.dataset.slot
-    if (slot === undefined) return
-    dragging = { slot: Number(slot) }
+    const t = tileOf(e)
+    if (t?.dataset.slot === undefined) return
+    const slot = Number(t.dataset.slot)
+    dragging = { slot }
+    order = Array.from({ length: app.colors }, (_, i) => i)
     e.dataTransfer!.effectAllowed = 'move'
-    e.dataTransfer!.setData('text/plain', app.threads[Number(slot)])
+    e.dataTransfer!.setData('text/plain', app.threads[slot])
+    // after the drag image is taken from it
+    requestAnimationFrame(() => t.classList.add('dragSource'))
   })
   list.addEventListener('dragstart', (e) => {
     const yarn = tileOf(e)?.dataset.yarn
@@ -262,36 +280,45 @@ export function createYarnsPage(app: YarnsHost) {
     dragging = { yarn }
     e.dataTransfer!.effectAllowed = 'copy'
     e.dataTransfer!.setData('text/plain', yarn)
+    used.classList.add('dropping')
   })
-  for (const tiles of [used, list])
-    tiles.addEventListener('dragend', () => {
-      dragging = null
-      clearDrop()
-    })
+  for (const tiles of [used, list]) tiles.addEventListener('dragend', endDrag)
   used.addEventListener('dragover', (e) => {
-    const target = tileOf(e)
-    if (!dragging || target?.dataset.slot === undefined) return
+    if (!dragging) return
     e.preventDefault()
-    clearDrop()
-    if ('slot' in dragging && dragging.slot === Number(target.dataset.slot)) return
-    target.classList.add('slot' in dragging ? 'dropMove' : 'dropUse')
-    e.dataTransfer!.dropEffect = 'slot' in dragging ? 'move' : 'copy'
+    const target = tileOf(e)
+    if ('slot' in dragging) {
+      e.dataTransfer!.dropEffect = 'move'
+      if (target?.dataset.slot === undefined) return
+      const over = Number(target.dataset.slot)
+      if (over === dragging.slot) return
+      // the dragged yarn takes the place of the one under the pointer, which makes room
+      const at = order.indexOf(over)
+      order = order.filter((s) => s !== (dragging as { slot: number }).slot)
+      order.splice(at, 0, dragging.slot)
+      showOrder()
+    } else {
+      e.dataTransfer!.dropEffect = 'copy'
+      for (const t of usedTiles()) t.classList.toggle('dropUse', t === target)
+    }
   })
   used.addEventListener('dragleave', (e) => {
-    if (!used.contains(e.relatedTarget as Node)) clearDrop()
+    if (!used.contains(e.relatedTarget as Node)) for (const t of usedTiles()) t.classList.remove('dropUse')
   })
   used.addEventListener('drop', (e) => {
-    const to = tileOf(e)?.dataset.slot
-    if (!dragging || to === undefined) return
+    if (!dragging) return
     e.preventDefault()
     if ('slot' in dragging) {
-      if (dragging.slot !== Number(to)) app.moveSlot(dragging.slot, Number(to))
+      const to = order.indexOf(dragging.slot)
+      if (to !== dragging.slot) app.moveSlot(dragging.slot, to)
     } else {
-      app.useThread(Number(to), dragging.yarn)
-      select(dragging.yarn)
+      const to = tileOf(e)?.dataset.slot
+      if (to !== undefined) {
+        app.useThread(Number(to), dragging.yarn)
+        select(dragging.yarn)
+      }
     }
-    dragging = null
-    render()
+    endDrag()
   })
 
   for (const tiles of [used, list])
