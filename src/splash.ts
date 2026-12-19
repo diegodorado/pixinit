@@ -48,7 +48,8 @@ export function createSplash(app: SplashHost) {
     if (!start) return
     // the page's click closes dropdowns: not the gallery this opens
     e.stopPropagation()
-    hide()
+    // a photo: the splash stays while the file is picked (the app hides it when the import opens)
+    if (start !== 'photo') hide()
     app[start]()
   })
 

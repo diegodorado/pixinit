@@ -94,7 +94,6 @@
           <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
         </ul>
       </div>
-      <span id="machineInfo"></span>
       <button id="serialBtn" class="act primary"><i class="las la-exchange-alt"></i><span class="label">Machine</span></button>
     </header>
 
@@ -104,8 +103,6 @@
       <button class="palette" id="paletteBtn1" data-tooltip="Drag: reorder · right click or long press: change color"></button>
       <button class="palette" id="paletteBtn2" data-tooltip="Drag: reorder · right click or long press: change color"></button>
       <button class="palette" id="paletteBtn3" data-tooltip="Drag: reorder · right click or long press: change color"></button>
-      <button id="colorsBtn" class="colorsBtn" data-tooltip="Colors to knit with"></button>
-      <div id="colorsMenu" class="brushMenu" hidden></div>
       <button id="pencilBtn" class="tool first" data-tooltip="Pencil (P)"><i class="las la-pencil-alt"></i></button>
       <button id="fillBtn" class="tool" data-tooltip="Fill (F)"><i class="las la-fill-drip"></i></button>
       <button id="brushSizeBtn" class="brushSizeBtn" data-tooltip="Pencil size ([ and ])"></button>
@@ -151,7 +148,6 @@
           <span>Continue your last pattern <span id="splashContinueInfo" class="dim"></span></span>
           <i class="las la-arrow-right"></i>
         </button>
-        <p class="hint">or drop an image anywhere</p>
       </div>
     </div>
 
@@ -226,7 +222,10 @@
               <span class="spacer"></span>
               <button id="yarnResetBtn" class="quiet">Reset to defaults</button>
             </div>
-            <h3>On this pattern</h3>
+            <div class="usedHead">
+              <h3>On this pattern</h3>
+              <span class="choices" id="yarnsColors" title="How many yarns the pattern is knitted with"></span>
+            </div>
             <div id="yarnsUsed" class="yarnTiles"></div>
             <h3>Your catalog</h3>
             <div id="yarnsList" class="yarnTiles"></div>

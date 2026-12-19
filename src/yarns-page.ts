@@ -20,6 +20,8 @@ export interface YarnsHost {
   readonly threads: string[]
   /** How many of the threads the pattern knits with. */
   readonly colors: number
+  /** Knit with this many of the threads. */
+  setColors(n: number): void
   /** Knit slot `slot` with `color`; `newStep` starts an undo step (the first change of a yarn). */
   recolorThread(slot: number, color: string, newStep: boolean): void
   closed(): void
@@ -29,6 +31,7 @@ export function createYarnsPage(app: YarnsHost) {
   const modal = $('yarnsModal')
   const count = $('yarnsCount')
   const used = $('yarnsUsed')
+  const colorChoices = $('yarnsColors')
   const list = $('yarnsList')
   const empty = $('yarnEmpty')
   const form = $('yarnForm')
@@ -63,6 +66,9 @@ export function createYarnsPage(app: YarnsHost) {
   const render = () => {
     const n = app.catalog.length
     count.textContent = `${n} ${n === 1 ? 'yarn' : 'yarns'} in your catalog`
+    colorChoices.innerHTML = [2, 3, 4]
+      .map((k) => `<button data-colors="${k}" class="${k === app.colors ? 'selected' : ''}">${k} yarns</button>`)
+      .join('')
     used.innerHTML = app.threads
       .slice(0, app.colors)
       .map((t, i) => tile(t, `${i + 1} · ${t}`, app.catalog.includes(t) ? '' : 'not in catalog'))
@@ -184,6 +190,10 @@ export function createYarnsPage(app: YarnsHost) {
 
   // ---- listeners
 
+  colorChoices.addEventListener('click', (e) => {
+    const n = (e.target as HTMLElement).closest<HTMLElement>('[data-colors]')?.dataset.colors
+    if (n) app.setColors(Number(n))
+  })
   for (const tiles of [used, list])
     tiles.addEventListener('click', (e) => {
       const yarn = (e.target as HTMLElement).closest<HTMLElement>('[data-yarn]')?.dataset.yarn
@@ -230,6 +240,8 @@ export function createYarnsPage(app: YarnsHost) {
   return {
     open,
     close,
+    /** The pattern's yarns changed (their number): show them again. */
+    refresh: render,
     get isOpen() {
       return !modal.hidden
     },

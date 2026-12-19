@@ -98,26 +98,6 @@ $rail-width: 64px
   // never pushes the buttons out: the machine info, then the size's details give way first
   > *
     flex: none
-  #machineInfo
-    flex: 0 1 auto
-    min-width: 0
-    overflow: hidden
-    text-overflow: ellipsis
-    margin: 0 4px 0 12px
-    font-size: 14px
-    opacity: 0.8
-    .warn
-      color: #ffcc55
-    // connected or not
-    .dot
-      display: inline-block
-      width: 8px
-      height: 8px
-      margin-right: 6px
-      border-radius: 50%
-      background: #666
-      &.connected
-        background: #38ee88
   #filepicker
     display: none
   // tooltip under the button
@@ -297,9 +277,6 @@ $rail-width: 64px
   .appBar
     button.act:not(.primary) .label, .sizeBtn .dim
       display: none
-@media (max-width: 860px)
-  .appBar #machineInfo
-    display: none
 
 // messages, at the bottom of the workspace: info fades, warnings and errors stay
 .toast
@@ -347,21 +324,7 @@ $rail-width: 64px
     cursor: default
     &:hover
       background: #111
-  // number of colors, right under the colors: the count over "colors"
-  button.colorsBtn
-    flex: none
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    font-family: inherit
-    line-height: 16px
-    span:first-child
-      font-size: 18px
-    span:last-child
-      font-size: 12px
-      opacity: 0.7
-  .tool.active, #brushSizeBtn.open, #colorsBtn.open
+  .tool.active, #brushSizeBtn.open
     background: #fafafa
     color: #111
   button.brushSizeBtn
@@ -1264,6 +1227,21 @@ $rail-width: 64px
     flex: 1
     min-height: 0
     display: flex
+  // the pattern's yarns: how many, on their heading's line
+  .usedHead
+    display: flex
+    align-items: baseline
+    gap: 16px
+    .choices
+      display: flex
+      gap: 4px
+      button
+        height: 28px
+        padding: 0 10px
+        border-color: #555
+        &.selected
+          background: #fafafa
+          color: #111
   .yarnsMain
     flex: 1
     min-width: 0

@@ -22,7 +22,6 @@ import {
   DEFAULT_CATALOG,
   normalizeColor,
   DEFAULT_ASPECT,
-  MIN_COLORS,
   NO_CROP,
   SLOTS,
   type ImageColors,
@@ -60,7 +59,6 @@ const zoomPct = $('zoomPct')
 const sizeBtn = $('sizeBtn')
 const statusEl = $('status')
 const toast = $('toast')
-const machineInfo = $('machineInfo')
 
 /** How long an info message stays; warnings and errors stay until closed or replaced. */
 const TOAST_MS = 5000
@@ -636,6 +634,8 @@ const saveState = () => {
 /** Which pattern of the memory draft the canvas is. */
 const link = new CanvasLink()
 
+let lastSyncError: string | null = null
+
 /** A change to the canvas: into the draft (not while importing: Done decides). */
 const syncDraft = () => {
   if (!(machine instanceof Brother) || importDialog.isOpen) return
@@ -643,13 +643,15 @@ const syncDraft = () => {
   if (link.number === null && cells.every((c) => c === 0)) return
   link.sync(machine, getPattern())
   machinePage.synced(machine, link.error)
-  updateMachineInfo()
+  // the canvas stopped fitting in the memory: say so once (the machine view says why)
+  if (link.error && link.error !== lastSyncError)
+    setStatus(`Doesn't fit in the machine's memory: ${link.error}`, 'warn')
+  lastSyncError = link.error
 }
 
 /** Which memory pattern the canvas is, by its stitches (on load, a machine change, a pull). */
 const bindCanvas = () => {
   link.bind(machine instanceof Brother ? machine : null, getPattern())
-  updateMachineInfo()
   machinePage.refresh()
 }
 
@@ -755,10 +757,8 @@ const leaveSplash = () => sessionStorage.setItem(STARTED_KEY, '1')
 
 const splash = createSplash({
   blank: leaveSplash,
-  photo: () => {
-    leaveSplash()
-    filepicker.click()
-  },
+  // the splash stays until the import view opens (cancelling the picker comes back to it)
+  photo: () => filepicker.click(),
   gallery: () => {
     leaveSplash()
     toggleGallery(true)
@@ -875,30 +875,12 @@ const updateSerialBtn = () => {
   serialBtn.dataset.tooltip = `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
   machinePage.refresh()
   updateViewButtons()
-  updateMachineInfo()
 }
 
-/** In the bar, left of the machine button: the pattern number on the canvas (Brother), the machine, connected or not. */
-const updateMachineInfo = () => {
-  const number =
-    machine instanceof Brother
-      ? link.error
-        ? `<span class="warn" title="${link.error.replace(/"/g, '&quot;')}">${link.number ?? 'new'}: doesn't fit</span> · `
-        : link.number !== null
-          ? `<span title="The canvas is this pattern of the memory">${link.number}</span> · `
-          : `<span title="Added to the memory on the next change">not in memory</span> · `
-      : ''
-  const state = machine.connected ? 'connected' : 'not connected'
-  machineInfo.innerHTML = `${number}<span title="${machine.name}, ${state}"><span class="dot${machine.connected ? ' connected' : ''}"></span>${machine.name}</span>`
-}
-
-/** The size button: size, colors, stitch ratio, and whether the imported image is still kept. */
+/** The size button: size, colors, stitch ratio. */
 const updatePatternInfo = () => {
-  const extra = [`ratio ${aspect}`, ...(importedImage ? ['image kept'] : [])].join(' · ')
-  sizeBtn.innerHTML = `<b>${width} × ${height}</b> <span class="dim">${colors} colors · ${extra}</span> <i class="las la-angle-down caret"></i>`
-  sizeBtn.dataset.tooltip = importedImage
-    ? 'Size, stitch ratio and crop · the imported image is kept for resizing until you draw'
-    : 'Size, stitch ratio and crop'
+  sizeBtn.innerHTML = `<b>${width} × ${height}</b> <span class="dim">${colors} colors · ratio ${aspect}</span> <i class="las la-angle-down caret"></i>`
+  sizeBtn.dataset.tooltip = 'Size, stitch ratio and crop'
 }
 
 /** Ask for a serial port and connect the machine to it; false if no port was picked. */
@@ -925,7 +907,6 @@ const machinePage = createMachinePage({
   editing: () => link.number,
   setEditing(n) {
     link.set(n)
-    updateMachineInfo()
   },
   flush() {
     if (saveId === undefined) return
@@ -953,7 +934,6 @@ const newPattern = () => {
   importedImage = null
   cells = new Uint8Array(width * height)
   showPattern()
-  updateMachineInfo()
   closeThreadPicker()
   setStatus(
     `New pattern: ${width} × ${height}, ${colors} colors (${machine instanceof Brother ? 'added to the memory on your first stroke; ' : ''}undo brings the last one back)`,
@@ -979,7 +959,6 @@ const tryConnectSerial = async () => {
 /** The machine pickers in the machine page's views show the machine. */
 const updateMachineUI = () => {
   for (const pick of document.querySelectorAll<HTMLSelectElement>('select.machinePick')) pick.value = machine.id
-  updateMachineInfo()
 }
 
 const changeMachine = async (id: string) => {
@@ -1065,6 +1044,7 @@ const yarnsPage = createYarnsPage({
   get colors() {
     return colors
   },
+  setColors: (n) => setColors(n),
   recolorThread(slot, color, newStep) {
     if (newStep) checkpoint()
     threads = threads.map((t, i) => (i === slot ? color : t))
@@ -1086,23 +1066,12 @@ const slotAtY = (clientY: number) => {
   return i === -1 ? tops.length - 1 : i
 }
 
-// --- number of colors (2..4): fewer colors hide the last slots
-
-const colorsBtn = $('colorsBtn')
-const colorsMenu = $('colorsMenu')
+// --- number of colors (2..4): fewer colors hide the last slots (chosen in the yarns and import views)
 
 const updateColorsUI = () => {
   paletteBtns.forEach((btn, i) => (btn.hidden = i >= colors))
-  colorsBtn.innerHTML = `<span>${colors}</span><span>colors</span>`
-  for (const b of colorsMenu.children)
-    b.classList.toggle('selected', Number((b as HTMLElement).dataset.colors) === colors)
   updatePatternInfo()
-}
-
-const toggleColorsMenu = (open = colorsMenu.hidden) => {
-  colorsMenu.hidden = !open
-  colorsBtn.classList.toggle('open', open)
-  if (open) colorsMenu.style.top = `${colorsBtn.offsetTop}px`
+  if (yarnsPage.isOpen) yarnsPage.refresh()
 }
 
 /**
@@ -1191,6 +1160,11 @@ const importDialog = createImportDialog({
   },
   opened: () => {
     if (view !== 'import') setView('import')
+    // started from the splash's photo: it stays until the import is up
+    if (splash.isOpen) {
+      splash.hide()
+      leaveSplash()
+    }
   },
   closed: () => viewClosed('import'),
   showPattern: () => showPattern(),
@@ -1276,6 +1250,8 @@ const finishImport = (asNew = false, keepYarns = true) => {
   paletteIndex = Math.min(paletteIndex, colors - 1)
   updateColorsUI()
   importDialog.close()
+  // the picture is let go: the stitches are the pattern now (Import picks a new one)
+  importedImage = null
   showSize()
   showPattern()
 }
@@ -1443,7 +1419,6 @@ const init = () => {
   fillBtn.addEventListener('click', () => setTool('fill'))
   brushSizeBtn.addEventListener('click', (e) => {
     e.stopPropagation()
-    toggleColorsMenu(false)
     toggleBrushMenu()
   })
   brushMenu.addEventListener('click', (e) => {
@@ -1452,21 +1427,6 @@ const init = () => {
     if (!b) return
     setBrushSize(Number(b.dataset.size))
     toggleBrushMenu(false)
-  })
-  colorsMenu.innerHTML = Array.from({ length: SLOTS - MIN_COLORS + 1 }, (_, i) => MIN_COLORS + i)
-    .map((n) => `<button data-colors="${n}">${n}</button>`)
-    .join('')
-  colorsBtn.addEventListener('click', (e) => {
-    e.stopPropagation()
-    toggleBrushMenu(false)
-    toggleColorsMenu()
-  })
-  colorsMenu.addEventListener('click', (e) => {
-    e.stopPropagation()
-    const b = (e.target as HTMLElement).closest('button')
-    if (!b) return
-    setColors(Number(b.dataset.colors))
-    toggleColorsMenu(false)
   })
   updateColorsUI()
   // the default: a new pattern (nothing is replaced unasked)
@@ -1491,7 +1451,6 @@ const init = () => {
   document.addEventListener('click', () => {
     toggleGallery(false)
     toggleBrushMenu(false)
-    toggleColorsMenu(false)
     toggleExportMenu(false)
     picker.clickOutside()
   })
@@ -1517,7 +1476,6 @@ const init = () => {
     }
     toggleGallery(false)
     toggleBrushMenu(false)
-    toggleColorsMenu(false)
     toggleExportMenu(false)
     // first Escape leaves the yarn editor, the next one closes the picker
     if (sizePane.isOpen) sizePane.cancel()
@@ -1559,7 +1517,8 @@ const init = () => {
   // the yarns view opens at the yarn being drawn with
   $('yarnsBtn').addEventListener('click', () => setView('yarns', true, threads[paletteIndex]))
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
-  importViewBtn.addEventListener('click', () => (importedImage ? setView('import') : filepicker.click()))
+  // always a new picture: pick it, then its import view
+  importViewBtn.addEventListener('click', () => filepicker.click())
   // an image dropped on the import view (or on the drawing) is imported
   for (const target of [importDialog.el, document.body]) {
     target.addEventListener('dragover', (e) => {
