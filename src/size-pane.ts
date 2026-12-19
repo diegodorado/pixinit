@@ -117,12 +117,8 @@ export function createSizePane<S>(app: SizeHost<S>) {
     paneCrop = app.held ? { ...app.held.crop } : { ...NO_CROP }
     setCropBounds()
     showSizeValues()
+    // under its button (CSS), scrolling if the window is short
     sizePane.hidden = false
-    // next to the button, moved up if it would go under the status bar
-    const statusTop = $('statusBar').getBoundingClientRect().top
-    sizePane.style.top = `${sizeBtn.offsetTop}px`
-    const overflow = sizePane.getBoundingClientRect().bottom - (statusTop - 8)
-    if (overflow > 0) sizePane.style.top = `${Math.max(0, sizeBtn.offsetTop - overflow)}px`
     sizeBtn.classList.add('open')
   }
 

@@ -5,7 +5,7 @@
 Pixel pattern editor with a knitted preview (GLSL shader) that sends patterns to knitting
 machines over Web Serial (Chrome only).
 
-Supported machines, picked from the toolbar:
+Supported machines, picked in the Machine view:
 
 - **Passap E6000**: the pattern is streamed at 1200 baud.
 - **Brother KH-930 / 940 / 950i / 965i / 970**: the app emulates the FB-100 floppy drive at

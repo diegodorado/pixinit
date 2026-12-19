@@ -12,115 +12,142 @@ body
   &::-webkit-scrollbar
     width: 0
 
-#app
-  position: relative
-  padding: 0
-  margin: auto
+$bar-height: 48px
+$rail-width: 64px
 
-// small title floating in the top left corner
-#title
+// the app bar: files, the pattern's size, sharing, the machine
+.appBar
   position: fixed
-  top: 12px
-  left: 16px
-  margin: 0
-  font-size: 18px
-  font-weight: normal
-  opacity: 0.7
-  z-index: 10
-  // the tagline: smaller and dimmer than the name
-  em
-    margin-left: 4px
-    font-size: 14px
-    opacity: 0.7
-
-// fixed status bar: messages | pattern | machine
-$status-height: 28px
-
-
-#statusBar
-  position: fixed
+  top: 0
   left: 0
   right: 0
-  bottom: 0
-  height: $status-height
+  height: $bar-height
   display: flex
   align-items: center
-  gap: 24px
-  padding: 0 16px
+  gap: 8px
+  padding: 0 12px 0 18px
   box-sizing: border-box
   background: #111
-  border-top: 1px solid #333
-  font-size: 15px
+  border-bottom: 1px solid #333
   white-space: nowrap
-  z-index: 3000
-  #status
+  z-index: 1000
+  #title
+    margin: 0 16px 0 0
+    font-size: 18px
+    font-weight: normal
+    // the tagline: smaller and dimmer than the name
+    em
+      margin-left: 4px
+      font-size: 14px
+      opacity: 0.7
+  .sep
+    flex: none
+    width: 1px
+    height: 28px
+    margin: 0 8px
+    background: #333
+  .spacer
     flex: 1
+    min-width: 0
+  // what a dropdown hangs from
+  .anchor
+    position: relative
+    &:has(.sizeBtn)
+      flex: 0 1 auto
+      min-width: 0
+  .sizeBtn
+    max-width: 100%
+    overflow: hidden
+    > *
+      flex: none
+    > .dim
+      flex: 0 1 auto
+      min-width: 0
+      overflow: hidden
+      text-overflow: ellipsis
+  button
+    &:focus, &:focus-visible
+      outline: none
+  // an action: icon and word
+  button.act
+    display: flex
+    align-items: center
+    gap: 8px
+    height: 32px
+    padding: 0 12px
+    border: 1px solid #555
+    background: #111
+    color: #fafafa
+    font: 15px Inconsolata
+    cursor: pointer
+    i
+      font-size: 20px
+    .caret
+      font-size: 14px
+    .dim
+      font-size: 14px
+      opacity: 0.7
+    &:hover
+      background: #333
+    &.open
+      background: #fafafa
+      color: #111
+      border-color: #fafafa
+    &.primary
+      background: #fafafa
+      color: #111
+      border-color: #fafafa
+      font-weight: bold
+      &:hover
+        background: #d8d8d8
+  // never pushes the buttons out: the machine info, then the size's details give way first
+  > *
+    flex: none
+  #machineInfo
+    flex: 0 1 auto
+    min-width: 0
     overflow: hidden
     text-overflow: ellipsis
-    &.warn
+    margin: 0 4px 0 12px
+    font-size: 14px
+    opacity: 0.8
+    .warn
       color: #ffcc55
-    &.error
-      color: #ff5555
-  #patternInfo, #machineInfo
-    opacity: 0.7
-  #machineInfo .warn
-    color: #ffcc55
-  #machineInfo .connected
-    color: #38ee88
-
-.toolbar
-  // drawing tools, below the colors
-  .tool.first
-    margin-top: 16px
-  .palette[hidden]
+    // connected or not
+    .dot
+      display: inline-block
+      width: 8px
+      height: 8px
+      margin-right: 6px
+      border-radius: 50%
+      background: #666
+      &.connected
+        background: #38ee88
+  #filepicker
     display: none
-  button:disabled
-    opacity: 0.3
-    cursor: default
-    &:hover
-      background: #111
-  // number of colors, right under the colors: the count over "colors"
-  button.colorsBtn
-    flex: none
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    font-family: inherit
-    line-height: 16px
-    span:first-child
-      font-size: 18px
-    span:last-child
-      font-size: 12px
-      opacity: 0.7
-  .tool.active, #brushSizeBtn.open, #colorsBtn.open
-    background: #fafafa
-    color: #111
-  button.brushSizeBtn
-    font-size: 18px
-    font-family: inherit
-  // pencil sizes, a row floating left of the color toolbar
-  .brushMenu
-    position: absolute
-    right: calc(100% + 8px)
-    display: flex
-    z-index: 2000
-    &[hidden]
-      display: none
-    button
-      flex: none
-      width: 48px
-      font-size: 18px
-      font-family: inherit
-      &.selected
-        background: #fafafa
-        color: #111
-        box-shadow: none
-
-  // sample images, a scrolling thumbnail grid right of the right toolbar
+  // tooltip under the button
+  [data-tooltip]
+    position: relative
+    &:hover:not(.open)::before
+      content: attr(data-tooltip)
+      position: absolute
+      top: calc(100% + 8px)
+      left: 50%
+      transform: translateX(-50%)
+      white-space: nowrap
+      font: 15px Inconsolata
+      font-weight: normal
+      line-height: 1
+      padding: 8px 10px
+      color: #111
+      background: #fafafa
+      pointer-events: none
+      z-index: 2000
+  // sample images, a scrolling thumbnail grid under its button
   .gallery
     position: absolute
-    left: calc(100% + 8px)
+    top: calc(100% + 8px)
+    left: 0
     display: grid
     grid-template-columns: repeat(4, 72px)
     grid-auto-rows: 72px
@@ -149,119 +176,26 @@ $status-height: 28px
       font-size: 15px
       line-height: normal
 
-  #importViewBtn.open, #serialBtn.open, #exportBtn.open, #galleryBtn.open
-    background: #fafafa
-    color: #111
-
-  // tooltip, outside the toolbar: left of the left one, right of the right one
-  [data-tooltip]
-    position: relative
-    &:hover:not(.open)::before
-      content: attr(data-tooltip)
-      position: absolute
-      top: 50%
-      right: calc(100% + 8px)
-      transform: translateY(-50%)
-      white-space: nowrap
-      font-family: Inconsolata
-      font-size: 16px
-      line-height: 1
-      padding: 8px 10px
-      color: #111
-      background: #fafafa
-      pointer-events: none
-      z-index: 2000
-
-  &.right [data-tooltip]:hover:not(.open)::before
-    right: auto
-    left: calc(100% + 8px)
-
-  // thread colors, a grid floating left of the color toolbar
-  .picker
-    position: absolute
-    top: 0
-    right: calc(100% + 8px)
-    z-index: 2000
-    &[hidden]
-      display: none
-    #threadSwatches
-      display: grid
-      grid-template-columns: repeat(4, 48px)
-    #yarnEditor
-      width: 192px
-      margin-top: 8px
-      &[hidden]
-        display: none
-      #svArea, #hueBar
-        position: relative
-        border: 1px solid #fafafa
-        box-sizing: border-box
-        cursor: crosshair
-        touch-action: none
-      #svArea
-        height: 144px
-      #hueBar
-        height: 24px
-        margin-top: 8px
-        background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)
-      #svMarker, #hueMarker
-        position: absolute
-        pointer-events: none
-        border: 2px solid #fafafa
-        box-shadow: 0 0 0 1px #111
-      #svMarker
-        width: 10px
-        height: 10px
-        border-radius: 50%
-        transform: translate(-50%, -50%)
-      #hueMarker
-        top: -3px
-        bottom: -3px
-        width: 4px
-        transform: translateX(-50%)
-      .row
-        display: flex
-        margin-top: 8px
-        button
-          flex: none
-          width: 48px
-      #hexInput
-        flex: 1
-        min-width: 0
-        height: 48px
-        box-sizing: border-box
-        padding: 0 8px
-        border: 1px solid #fafafa
-        background: #111
-        color: #fafafa
-        font: 18px Inconsolata
-        outline: none
-    .swatch
-      flex: none
-      &.add
-        font-size: 24px
-      &.selected
-        box-shadow: inset 0 0 0 2px #111, inset 0 0 0 4px #fafafa
-
-  button.sizeBtn
-    flex: none
-    width: 48px
+  // the panes' buttons
+  .pane button
     height: 48px
-    display: flex
-    flex-direction: column
-    align-items: center
-    justify-content: center
-    font-size: 14px
-    font-family: inherit
-    line-height: 16px
-    &.open
-      background: #fafafa
-      color: #111
+    padding: 0
+    border: 1px solid #fafafa
+    background: #111
+    color: #fafafa
+    font-size: 32px
+    cursor: pointer
+    &:hover
+      background: #333
 
-  // canvas size, floating right of the right toolbar
+  // canvas size, under the size button
   .pane
     position: absolute
-    left: calc(100% + 8px)
+    top: calc(100% + 8px)
+    left: 0
+    max-height: calc(100vh - #{$bar-height + 16px})
+    overflow-y: auto
+    white-space: normal
     width: 280px
     padding: 12px
     box-sizing: border-box
@@ -325,10 +259,11 @@ $status-height: 28px
         flex: none
         width: 48px
 
-  // machine menu, right of the right toolbar
+  // share menu, under its button
   .dropdown
     position: absolute
-    left: calc(100% + 8px)
+    top: calc(100% + 8px)
+    right: 0
     margin: 0
     padding: 0
     list-style: none
@@ -362,25 +297,207 @@ $status-height: 28px
           font-size: 24px
           vertical-align: middle
 
+// narrower windows: no tagline, then icons only (except the size and the machine)
+@media (max-width: 1400px)
+  .appBar #title em
+    display: none
+@media (max-width: 1100px)
+  .appBar
+    button.act:not(.primary) .label, .sizeBtn .dim
+      display: none
+@media (max-width: 860px)
+  .appBar #machineInfo
+    display: none
+
+// messages, at the bottom of the workspace: info fades, warnings and errors stay
+.toast
+  position: fixed
+  bottom: 20px
+  left: calc(50% + #{$rail-width / 2})
+  transform: translateX(-50%)
+  max-width: 70vw
+  display: flex
+  align-items: center
+  gap: 12px
+  padding: 6px 6px 6px 16px
+  background: #fafafa
+  color: #111
+  font-size: 15px
+  z-index: 3000
+  &[hidden]
+    display: none
+  &.warn
+    background: #ffcc55
+  &.error
+    background: #ff5555
+  #status
+    overflow: hidden
+    text-overflow: ellipsis
+  button
+    flex: none
+    width: 28px
+    height: 28px
+    padding: 0
+    border: none
+    background: none
+    color: inherit
+    font-size: 18px
+    cursor: pointer
+
+.toolbar
+  // drawing tools, below the colors
+  .tool.first
+    margin-top: 16px
+  .palette[hidden]
+    display: none
+  button:disabled
+    opacity: 0.3
+    cursor: default
+    &:hover
+      background: #111
+  // number of colors, right under the colors: the count over "colors"
+  button.colorsBtn
+    flex: none
+    display: flex
+    flex-direction: column
+    align-items: center
+    justify-content: center
+    font-family: inherit
+    line-height: 16px
+    span:first-child
+      font-size: 18px
+    span:last-child
+      font-size: 12px
+      opacity: 0.7
+  .tool.active, #brushSizeBtn.open, #colorsBtn.open
+    background: #fafafa
+    color: #111
+  button.brushSizeBtn
+    font-size: 18px
+    font-family: inherit
+  // pencil sizes, a row floating right of the rail
+  .brushMenu
+    position: absolute
+    left: calc(100% + 8px)
+    display: flex
+    z-index: 2000
+    &[hidden]
+      display: none
+    button
+      flex: none
+      width: 48px
+      font-size: 18px
+      font-family: inherit
+      &.selected
+        background: #fafafa
+        color: #111
+        box-shadow: none
+
+  // tooltip, right of the rail
+  [data-tooltip]
+    position: relative
+    &:hover:not(.open)::before
+      content: attr(data-tooltip)
+      position: absolute
+      top: 50%
+      left: calc(100% + 8px)
+      transform: translateY(-50%)
+      white-space: nowrap
+      font-family: Inconsolata
+      font-size: 16px
+      line-height: 1
+      padding: 8px 10px
+      color: #111
+      background: #fafafa
+      pointer-events: none
+      z-index: 2000
+
+  // thread colors, a grid floating right of the rail
+  .picker
+    position: absolute
+    top: 12px
+    left: calc(100% + 8px)
+    z-index: 2000
+    &[hidden]
+      display: none
+    #threadSwatches
+      display: grid
+      grid-template-columns: repeat(4, 48px)
+    #yarnEditor
+      width: 192px
+      margin-top: 8px
+      &[hidden]
+        display: none
+      #svArea, #hueBar
+        position: relative
+        border: 1px solid #fafafa
+        box-sizing: border-box
+        cursor: crosshair
+        touch-action: none
+      #svArea
+        height: 144px
+      #hueBar
+        height: 24px
+        margin-top: 8px
+        background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)
+      #svMarker, #hueMarker
+        position: absolute
+        pointer-events: none
+        border: 2px solid #fafafa
+        box-shadow: 0 0 0 1px #111
+      #svMarker
+        width: 10px
+        height: 10px
+        border-radius: 50%
+        transform: translate(-50%, -50%)
+      #hueMarker
+        top: -3px
+        bottom: -3px
+        width: 4px
+        transform: translateX(-50%)
+      .row
+        display: flex
+        margin-top: 8px
+        button
+          flex: none
+          width: 48px
+      #hexInput
+        flex: 1
+        min-width: 0
+        height: 48px
+        box-sizing: border-box
+        padding: 0 8px
+        border: 1px solid #fafafa
+        background: #111
+        color: #fafafa
+        font: 18px Inconsolata
+        outline: none
+    .swatch
+      flex: none
+      &.add
+        font-size: 24px
+      &.selected
+        box-shadow: inset 0 0 0 2px #111, inset 0 0 0 4px #fafafa
+
 // dialogs and the full-page views, over everything
 .modal
   position: fixed
   inset: 0
-  // a full-page view: below the tabs, above the status bar, no backdrop
+  // a full-page view: the whole window, its own bar on top, no backdrop
   &.view
-    top: 0
-    bottom: $status-height
     align-items: stretch
     background: #111
     z-index: 2000
     > .dialog
-      width: min(1100px, 100%)
+      width: 100%
       max-width: none
       max-height: none
       height: 100%
+      padding: 0
       border: none
-      &.memory
-        width: min(760px, 100%)
+      display: flex
+      flex-direction: column
+      overflow: hidden
   display: flex
   align-items: center
   justify-content: center
@@ -432,11 +549,39 @@ $status-height: 28px
     height: 28px
     border: 1px solid #fafafa
     box-sizing: border-box
-  // title and buttons on one row, so the two stages get the height
-  // the buttons stay in view at the bottom while the dialog scrolls
+  // a view's bar: its title on the left, its actions on the right (where the machine button is)
+  .viewBar
+    flex: none
+    display: flex
+    align-items: center
+    gap: 10px
+    height: $bar-height
+    padding: 0 12px 0 18px
+    border-bottom: 1px solid #333
+    white-space: nowrap
+    h2
+      margin: 0 8px 0 0
+    button
+      height: 32px
+    .spacer
+      flex: 1
+    // what Done does, before the buttons
+    .into
+      flex: 1
+      margin: 0
+      overflow: hidden
+      text-overflow: ellipsis
+      text-align: right
+      font-size: 14px
+      opacity: 0.8
+  // the import's two stages side by side, each its preview over its controls, scrolling on its own
+  .stages
+    flex: 1
+    min-height: 0
+    display: flex
   // a picture that already is a pattern: only the knitted preview, its note and yarns
   .dialog.import.indexed
-    > .stage:first-of-type, #stitchControls, #matchAddAllBtn, #matchRows
+    .stage:first-of-type, #stitchControls, #matchAddAllBtn, #matchRows
       display: none
   .indexedNote
     p
@@ -491,21 +636,6 @@ $status-height: 28px
           height: 20px
     .hint
       margin: 12px 0
-  .import > .actions, .dialog.memory > .actions
-    position: sticky
-    bottom: -20px
-    margin: 16px -20px -20px
-    padding: 12px 20px
-    background: #111
-    border-top: 1px solid #333
-  // what Done does, on the left of the import's buttons
-  .import > .actions
-    align-items: center
-    .into
-      flex: 1
-      margin: 0
-      font-size: 14px
-      opacity: 0.8
   // numbered steps, the one to do now bright, the rest dimmed
   ol.guide
     counter-reset: step
@@ -666,17 +796,17 @@ $status-height: 28px
       .swatch
         width: 16px
         height: 16px
-  // two stages stacked, each a preview beside its controls
   .stage
+    flex: 1 1 0
+    min-width: 0
     display: flex
-    gap: 20px
-    align-items: flex-start
+    flex-direction: column
+    gap: 16px
+    padding: 16px 20px
+    overflow-y: auto
     & + .stage
-      margin-top: 16px
-      padding-top: 16px
-      border-top: 1px solid #333
+      border-left: 1px solid #333
     .controls
-      flex: 1
       min-width: 0
   .preview
     flex: none
@@ -907,19 +1037,22 @@ $status-height: 28px
     margin-top: 16px
 
 
-// fixed width, such that a square pattern at the default 1.5 ratio fills the height between the
-// title and the status bar; the height comes from aspect-ratio (layoutCanvas)
-$canvas-top: 48px
-$canvas-bottom: $status-height + 16px
-
+// the pattern's space, right of the rail and under the bar; the pattern is fitted in it (layoutCanvas)
+#workspace
+  position: fixed
+  top: $bar-height
+  left: $rail-width
+  right: 0
+  bottom: 0
+  display: flex
+  align-items: center
+  justify-content: center
+  background: #0c0c0c
 #canvasWrapper
-  margin: $canvas-top auto $canvas-bottom
-  width: calc((100vh - #{$canvas-top + $canvas-bottom}) / 1.5)
-  aspect-ratio: 2 / 3
+  flex: none
   position: relative
-  // font-size: 0
   border: 1px solid #fafafa
-  box-sizing: border-box
+  box-sizing: content-box
 #cursor
   border: 1px dashed grey
   position: absolute
@@ -946,16 +1079,22 @@ $canvas-bottom: $status-height + 16px
   button
     &:focus, &:focus-visible
       outline: none
-  padding: 0
-  position: absolute
-  top: 0
-  width: 48px
   display: flex
   flex-direction: column
-  &.left
-    left: -64px
-  &.right
-    right: -64px
+  // colors and tools, down the left
+  &.rail
+    position: fixed
+    top: $bar-height
+    left: 0
+    bottom: 0
+    width: $rail-width
+    padding: 12px 8px
+    box-sizing: border-box
+    background: #111
+    border-right: 1px solid #333
+    z-index: 900
+    > button
+      flex: none
 
   .palette
     position: relative
@@ -989,8 +1128,6 @@ $canvas-bottom: $status-height + 16px
         border: 2px dashed #fff
         height: 44px
 
-  input[type="file"] 
-    display: none
 
 
 // "Got an error on the machine?": the E numbers from the user guide, what each means here
@@ -1020,16 +1157,6 @@ $canvas-bottom: $status-height + 16px
     p.todo
       opacity: 0.7
 
-// a view's title, with what is chosen there (the machine page: its machine)
-.modal .viewHead
-  display: flex
-  align-items: center
-  gap: 24px
-  flex-wrap: wrap
-  margin-bottom: 12px
-  h2
-    margin: 0
-
 // hidden wins over a display set above
 .modal [hidden]
   display: none !important
@@ -1044,11 +1171,22 @@ $canvas-bottom: $status-height + 16px
   font: 16px Inconsolata
   cursor: pointer
 
-// the machine page: three sections, Connection, In the machine, To send
+// the machine page: three sections side by side, Connection, In the machine, To send
 .modal .dialog.machine
+  #machineBody
+    flex: 1
+    min-height: 0
+    display: flex
   .pageSection
-    padding: 14px 0 18px
-    border-top: 1px solid #333
+    flex: 1 1 0
+    min-width: 0
+    overflow-y: auto
+    padding: 16px 20px
+    & + .pageSection
+      border-left: 1px solid #333
+    // to send: the patterns and the load guide
+    &:last-child
+      flex-grow: 1.6
     > h3
       margin: 0 0 10px
       font-size: 13px
@@ -1056,6 +1194,10 @@ $canvas-bottom: $status-height + 16px
       letter-spacing: 0.12em
       text-transform: uppercase
       opacity: 0.6
+  // the guide's steps wrap in the narrow columns (not the import's one-line .steps rows)
+  ol.guide > li
+    display: block
+    height: auto
   .changed
     color: #ffcc55
   button.quiet

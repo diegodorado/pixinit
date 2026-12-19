@@ -56,6 +56,8 @@ export function createThreadPicker(app: PickerHost) {
   const openThreadPicker = (slot: number) => {
     app.selectSlot(slot)
     threadPicker.hidden = false
+    // beside the swatch it changes
+    threadPicker.style.top = `${paletteBtns[slot].offsetTop}px`
     paletteBtns.forEach((btn, i) => btn.classList.toggle('open', i === slot))
     renderSwatches()
     updateThreadPicker()

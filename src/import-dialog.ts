@@ -139,7 +139,7 @@ export function createImportDialog(app: ImportHost) {
     `<input type="range" data-knob="${k.key}" min="${k.min}" max="${k.max}" step="${k.step}" /><span class="value"></span>`
 
   /**
-   * Paint a preview, fitting half the window's height (the two stages are stacked) and keeping the
+   * Paint a preview, fitting half the window's height (over its stage's controls) and keeping the
    * pattern's shape on screen.
    */
   const paintPreview = (

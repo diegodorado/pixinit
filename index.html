@@ -26,115 +26,132 @@
     <link rel="apple-touch-icon" href="/src/icons/apple-touch-icon.png" />
   </head>
   <body>
-    <main>
-      <div id="app">
-        <h1 id="title">pixinit <em>(pixels i knit)</em></h1>
-
-        <div id="canvasWrapper">
-          <!-- colors and drawing tools -->
-          <div id="colorBar" class="toolbar left">
-            <button class="palette" id="paletteBtn0" data-tooltip="Drag: reorder · right click or long press: change color"></button>
-            <button class="palette" id="paletteBtn1" data-tooltip="Drag: reorder · right click or long press: change color"></button>
-            <button class="palette" id="paletteBtn2" data-tooltip="Drag: reorder · right click or long press: change color"></button>
-            <button class="palette" id="paletteBtn3" data-tooltip="Drag: reorder · right click or long press: change color"></button>
-            <button id="colorsBtn" class="colorsBtn" data-tooltip="Colors to knit with"></button>
-            <div id="colorsMenu" class="brushMenu" hidden></div>
-            <button id="pencilBtn" class="tool first" data-tooltip="Pencil (P)"><i class="las la-pencil-alt"></i></button>
-            <button id="fillBtn" class="tool" data-tooltip="Fill (F)"><i class="las la-fill-drip"></i></button>
-            <button id="brushSizeBtn" class="brushSizeBtn" data-tooltip="Pencil size ([ and ])"></button>
-            <div id="brushMenu" class="brushMenu" hidden></div>
-            <button id="undoBtn" class="tool first" data-tooltip="Undo (Ctrl+Z)"><i class="las la-undo"></i></button>
-            <button id="redoBtn" class="tool" data-tooltip="Redo (Ctrl+Shift+Z)"><i class="las la-redo"></i></button>
-
-            <div id="threadPicker" class="picker" hidden>
-              <div id="threadSwatches"></div>
-              <div id="yarnEditor" hidden>
-                <div id="svArea"><span id="svMarker"></span></div>
-                <div id="hueBar"><span id="hueMarker"></span></div>
-                <div class="row">
-                  <input id="hexInput" maxlength="7" spellcheck="false" autocomplete="off" />
-                  <button id="yarnCancelBtn" data-tooltip="Cancel"><i class="las la-times"></i></button>
-                  <button id="yarnOkBtn" data-tooltip="Add yarn"><i class="las la-check"></i></button>
-                </div>
-              </div>
-            </div>
+    <!-- the app bar: files on the left, the pattern's size, sharing and the machine on the right -->
+    <header id="appBar" class="appBar">
+      <h1 id="title">pixinit <em>(pixels i knit)</em></h1>
+      <button id="newBtn" class="act" data-tooltip="New pattern"><i class="las la-file"></i><span class="label">New</span></button>
+      <!-- Import and Machine open full-page views; each one's Done comes back here -->
+      <button id="importViewBtn" class="act" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i><span class="label">Import</span></button>
+      <input id="filepicker" type="file" accept="image/png, image/jpeg" />
+      <div class="anchor">
+        <button id="galleryBtn" class="act" data-tooltip="Sample pixel art (Pixel Atlas)"><i class="las la-images"></i><span class="label">Gallery</span></button>
+        <div id="galleryPane" class="gallery" hidden></div>
+      </div>
+      <span class="sep"></span>
+      <div class="anchor">
+        <button id="sizeBtn" class="act sizeBtn" data-tooltip="Size, stitch ratio and crop"></button>
+        <div id="sizePane" class="pane" hidden>
+          <div id="sizePresets" class="presets"></div>
+          <label class="field">
+            <span>Width</span>
+            <input id="widthRange" type="range" step="1" />
+            <input id="widthNumber" type="number" step="1" />
+          </label>
+          <label class="field">
+            <span>Height</span>
+            <input id="heightRange" type="range" step="1" />
+            <input id="heightNumber" type="number" step="1" />
+          </label>
+          <label class="field" data-tooltip="Stitch height / width: depends on yarn and gauge">
+            <span>Ratio</span>
+            <input id="aspectRange" type="range" step="0.05" />
+            <input id="aspectNumber" type="number" step="0.05" />
+          </label>
+          <div id="cropTitle" class="section"></div>
+          <label class="field crop">
+            <span>Top</span>
+            <input class="cropRange" data-side="top" type="range" />
+            <input class="cropNumber" data-side="top" type="number" />
+          </label>
+          <label class="field crop">
+            <span>Left</span>
+            <input class="cropRange" data-side="left" type="range" />
+            <input class="cropNumber" data-side="left" type="number" />
+          </label>
+          <label class="field crop">
+            <span>Right</span>
+            <input class="cropRange" data-side="right" type="range" />
+            <input class="cropNumber" data-side="right" type="number" />
+          </label>
+          <label class="field crop">
+            <span>Bottom</span>
+            <input class="cropRange" data-side="bottom" type="range" />
+            <input class="cropNumber" data-side="bottom" type="number" />
+          </label>
+          <div class="row">
+            <button id="sizeCancelBtn" data-tooltip="Cancel"><i class="las la-times"></i></button>
+            <button id="sizeOkBtn" data-tooltip="Apply"><i class="las la-check"></i></button>
           </div>
-
-          <!-- files, machine, canvas size -->
-          <div id="toolbar" class="toolbar right">
-            <!-- Import and Machine open full-page views; each one's Done comes back here -->
-            <button id="newBtn" data-tooltip="New pattern"><i class="las la-file"></i></button>
-            <button id="importViewBtn" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i></button>
-            <input id="filepicker" type="file" accept="image/png, image/jpeg" />
-            <button id="galleryBtn" data-tooltip="Sample pixel art (Pixel Atlas)"><i class="las la-images"></i></button>
-            <div id="galleryPane" class="gallery" hidden></div>
-            <button id="exportBtn" data-tooltip="Share and download">
-              <i class="las la-share-square"></i>
-            </button>
-            <ul id="exportMenu" class="dropdown" role="menu" hidden>
-              <li role="menuitem" data-action="share"><span class="short"><i class="las la-link"></i></span>Copy share link</li>
-              <li role="menuitem" data-action="pattern"><span class="short"><i class="las la-save"></i></span>Download pattern (PNG)</li>
-              <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
-            </ul>
-            <button id="serialBtn" data-tooltip="Machine"><i class="las la-exchange-alt"></i></button>
-            <br />
-            <button id="sizeBtn" class="sizeBtn"></button>
-            <div id="sizePane" class="pane" hidden>
-              <div id="sizePresets" class="presets"></div>
-              <label class="field">
-                <span>Width</span>
-                <input id="widthRange" type="range" step="1" />
-                <input id="widthNumber" type="number" step="1" />
-              </label>
-              <label class="field">
-                <span>Height</span>
-                <input id="heightRange" type="range" step="1" />
-                <input id="heightNumber" type="number" step="1" />
-              </label>
-              <label class="field" data-tooltip="Stitch height / width: depends on yarn and gauge">
-                <span>Ratio</span>
-                <input id="aspectRange" type="range" step="0.05" />
-                <input id="aspectNumber" type="number" step="0.05" />
-              </label>
-              <div id="cropTitle" class="section"></div>
-              <label class="field crop">
-                <span>Top</span>
-                <input class="cropRange" data-side="top" type="range" />
-                <input class="cropNumber" data-side="top" type="number" />
-              </label>
-              <label class="field crop">
-                <span>Left</span>
-                <input class="cropRange" data-side="left" type="range" />
-                <input class="cropNumber" data-side="left" type="number" />
-              </label>
-              <label class="field crop">
-                <span>Right</span>
-                <input class="cropRange" data-side="right" type="range" />
-                <input class="cropNumber" data-side="right" type="number" />
-              </label>
-              <label class="field crop">
-                <span>Bottom</span>
-                <input class="cropRange" data-side="bottom" type="range" />
-                <input class="cropNumber" data-side="bottom" type="number" />
-              </label>
-              <div class="row">
-                <button id="sizeCancelBtn" data-tooltip="Cancel"><i class="las la-times"></i></button>
-                <button id="sizeOkBtn" data-tooltip="Apply"><i class="las la-check"></i></button>
-              </div>
-            </div>
-          </div>
-
-          <span id="cursor"></span>
-          <canvas id="canvas"></canvas>
-          <canvas id="knitCanvas" width="1024" height="1024"></canvas>
         </div>
       </div>
+      <span class="spacer"></span>
+      <div class="anchor">
+        <button id="exportBtn" class="act" data-tooltip="Share and download"><i class="las la-share-square"></i><span class="label">Share</span> <i class="las la-angle-down caret"></i></button>
+        <ul id="exportMenu" class="dropdown" role="menu" hidden>
+          <li role="menuitem" data-action="share"><span class="short"><i class="las la-link"></i></span>Copy share link</li>
+          <li role="menuitem" data-action="pattern"><span class="short"><i class="las la-save"></i></span>Download pattern (PNG)</li>
+          <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
+        </ul>
+      </div>
+      <span id="machineInfo"></span>
+      <button id="serialBtn" class="act primary"><i class="las la-exchange-alt"></i><span class="label">Machine</span></button>
+    </header>
+
+    <!-- colors and drawing tools, a rail down the left -->
+    <div id="colorBar" class="toolbar rail">
+      <button class="palette" id="paletteBtn0" data-tooltip="Drag: reorder · right click or long press: change color"></button>
+      <button class="palette" id="paletteBtn1" data-tooltip="Drag: reorder · right click or long press: change color"></button>
+      <button class="palette" id="paletteBtn2" data-tooltip="Drag: reorder · right click or long press: change color"></button>
+      <button class="palette" id="paletteBtn3" data-tooltip="Drag: reorder · right click or long press: change color"></button>
+      <button id="colorsBtn" class="colorsBtn" data-tooltip="Colors to knit with"></button>
+      <div id="colorsMenu" class="brushMenu" hidden></div>
+      <button id="pencilBtn" class="tool first" data-tooltip="Pencil (P)"><i class="las la-pencil-alt"></i></button>
+      <button id="fillBtn" class="tool" data-tooltip="Fill (F)"><i class="las la-fill-drip"></i></button>
+      <button id="brushSizeBtn" class="brushSizeBtn" data-tooltip="Pencil size ([ and ])"></button>
+      <div id="brushMenu" class="brushMenu" hidden></div>
+      <button id="undoBtn" class="tool first" data-tooltip="Undo (Ctrl+Z)"><i class="las la-undo"></i></button>
+      <button id="redoBtn" class="tool" data-tooltip="Redo (Ctrl+Shift+Z)"><i class="las la-redo"></i></button>
+
+      <div id="threadPicker" class="picker" hidden>
+        <div id="threadSwatches"></div>
+        <div id="yarnEditor" hidden>
+          <div id="svArea"><span id="svMarker"></span></div>
+          <div id="hueBar"><span id="hueMarker"></span></div>
+          <div class="row">
+            <input id="hexInput" maxlength="7" spellcheck="false" autocomplete="off" />
+            <button id="yarnCancelBtn" data-tooltip="Cancel"><i class="las la-times"></i></button>
+            <button id="yarnOkBtn" data-tooltip="Add yarn"><i class="las la-check"></i></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- the pattern, fitted to the space between the bar and the rail (layoutCanvas) -->
+    <main id="workspace">
+      <div id="canvasWrapper">
+        <span id="cursor"></span>
+        <canvas id="canvas"></canvas>
+        <canvas id="knitCanvas" width="1024" height="1024"></canvas>
+      </div>
     </main>
+
+    <!-- messages: info fades, warnings and errors stay until closed -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden>
+      <span id="status"></span>
+      <button id="toastClose" aria-label="Close"><i class="las la-times"></i></button>
+    </div>
+
     <!-- every import: 1 the image steps, 2 the stitches (colors, yarns, cleanup), both always in view -->
     <div id="importModal" class="modal view" hidden>
       <div class="dialog import" role="dialog" aria-labelledby="importTitle">
-        <h2 id="importTitle">Import</h2>
-        <!-- no image yet: pick one (or drop it on the page) -->
+        <header class="viewBar">
+          <h2 id="importTitle">Import</h2>
+          <p id="importInto" class="into"></p>
+          <button id="importCancelBtn">Cancel</button>
+          <button id="importReplaceBtn" title="The pattern on the canvas becomes the picture">Replace</button>
+          <button id="importDoneBtn" class="primary">Done</button>
+        </header>
+        <div class="stages">
         <section class="stage">
           <figure class="preview">
             <canvas id="stepPreview"></canvas>
@@ -168,11 +185,6 @@
             <ul id="matchRows" class="matches"></ul>
           </div>
         </section>
-        <div class="actions">
-          <p id="importInto" class="into"></p>
-          <button id="importCancelBtn">Cancel</button>
-          <button id="importReplaceBtn" title="The pattern on the canvas becomes the picture">Replace</button>
-          <button id="importDoneBtn" class="primary">Done</button>
         </div>
       </div>
     </div>
@@ -181,22 +193,16 @@
     <!-- the machine: connection, what is in it, what goes to it (src/machine-page.ts) -->
     <div id="machineModal" class="modal view" hidden>
       <div class="dialog memory machine" role="dialog" aria-label="Machine">
-        <header class="viewHead">
+        <header class="viewBar">
           <h2>Machine</h2>
           <select class="machinePick" aria-label="Machine"></select>
+          <span class="spacer"></span>
+          <button id="machineCloseBtn" class="primary">Done</button>
         </header>
         <div id="machineBody"></div>
-        <div class="actions">
-          <button id="machineCloseBtn" class="primary">Done</button>
-        </div>
       </div>
     </div>
 
-    <footer id="statusBar">
-      <span id="status"></span>
-      <span id="patternInfo"></span>
-      <span id="machineInfo"></span>
-    </footer>
 
     <script type="module" src="/src/app.ts"></script>
   </body>

@@ -52,21 +52,36 @@ const exportBtn = $('exportBtn')
 const exportMenu = $<HTMLUListElement>('exportMenu')
 const paletteBtns = [$('paletteBtn0'), $('paletteBtn1'), $('paletteBtn2'), $('paletteBtn3')]
 const canvasWrapper = $('canvasWrapper')
+const workspace = $('workspace')
 const sizeBtn = $('sizeBtn')
 const statusEl = $('status')
-const patternInfo = $('patternInfo')
+const toast = $('toast')
 const machineInfo = $('machineInfo')
 
-const setStatus = (message: string, level: StatusLevel = 'info') => {
+/** How long an info message stays; warnings and errors stay until closed or replaced. */
+const TOAST_MS = 5000
+let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+const hideToast = () => {
+  clearTimeout(toastTimer)
+  toast.hidden = true
+}
+
+/**
+ * A message in the toast at the bottom. `sticky` keeps an info message until it is closed or
+ * replaced (the gallery's credit, which CC BY / BY-SA require).
+ */
+const setStatus = (message: string, level: StatusLevel = 'info', sticky = false) => {
   if (level === 'debug') {
     console.debug(message)
     return
   }
   console.log(message)
   statusEl.textContent = message
-  // long messages are cut off; the full text on hover
-  statusEl.title = message
-  statusEl.className = level
+  toast.className = `toast ${level}`
+  toast.hidden = false
+  clearTimeout(toastTimer)
+  if (level === 'info' && !sticky) toastTimer = setTimeout(hideToast, TOAST_MS)
 }
 
 const machines: Machine[] = [new Passap(setStatus), ...BROTHER_MODELS.map((model) => new Brother(setStatus, model))]
@@ -328,7 +343,6 @@ const toggleGallery = async (open = galleryPane.hidden) => {
   galleryPane.hidden = !open
   galleryBtn.classList.toggle('open', open)
   if (!open) return
-  galleryPane.style.top = `${galleryBtn.offsetTop}px`
   if (galleryImages.length) return
   galleryPane.innerHTML = '<div class="message">Loading images…</div>'
   try {
@@ -347,13 +361,20 @@ const toggleGallery = async (open = galleryPane.hidden) => {
 const pickGalleryImage = (g: GalleryImage) => {
   toggleGallery(false)
   setStatus(`Loading "${g.title}"…`)
-  // credit stays in the status bar (CC BY / BY-SA require it)
-  importImage(g.thumbnail, g.title, () => setStatus(g.attribution), g.pixelated, true)
+  // the credit stays until closed (CC BY / BY-SA require it)
+  importImage(g.thumbnail, g.title, () => setStatus(g.attribution, 'info', true), g.pixelated, true)
 }
 
-/** The canvas keeps its width (CSS); its height follows the rows and the stitch ratio. */
+/** Space kept around the pattern in the workspace, in CSS pixels. */
+const CANVAS_MARGIN = 24
+
+/** The pattern at its knitted shape (columns by rows times the stitch ratio), as large as fits the workspace. */
 const layoutCanvas = () => {
-  canvasWrapper.style.aspectRatio = `${width} / ${height * aspect}`
+  const ratio = width / (height * aspect)
+  const room = workspace.getBoundingClientRect()
+  const w = Math.max(1, Math.min(room.width - 2 * CANVAS_MARGIN, (room.height - 2 * CANVAS_MARGIN) * ratio))
+  canvasWrapper.style.width = `${Math.floor(w)}px`
+  canvasWrapper.style.height = `${Math.floor(w / ratio)}px`
   updatePatternInfo()
   updateCursorSize()
 }
@@ -378,8 +399,6 @@ const setCanvasSize = (w: number, h: number, from: Omit<Sized, 'aspect'> = { cel
 const showSize = () => {
   canvas.width = width
   canvas.height = height
-  sizeBtn.innerHTML = `<span>${width}</span><span>${height}</span>`
-  sizeBtn.dataset.tooltip = `Size: ${width} × ${height} stitches`
   layoutCanvas()
 }
 
@@ -637,7 +656,6 @@ const onShareClick = async () => {
 const toggleExportMenu = (open = exportMenu.hidden) => {
   exportMenu.hidden = !open
   exportBtn.classList.toggle('open', open)
-  if (open) exportMenu.style.top = `${exportBtn.offsetTop}px`
 }
 
 const EXPORT_ACTIONS: Record<string, () => void> = {
@@ -662,7 +680,7 @@ const updateSerialBtn = () => {
   updateMachineInfo()
 }
 
-/** Status bar, right side: the pattern number on the canvas (Brother), the machine, connected or not. */
+/** In the bar, left of the machine button: the pattern number on the canvas (Brother), the machine, connected or not. */
 const updateMachineInfo = () => {
   const number =
     machine instanceof Brother
@@ -672,19 +690,17 @@ const updateMachineInfo = () => {
           ? `<span title="The canvas is this pattern of the memory">${link.number}</span> · `
           : `<span title="Added to the memory on the next change">not in memory</span> · `
       : ''
-  machineInfo.innerHTML = `${number}${machine.name} · ${
-    machine.connected ? '<span class="connected">connected</span>' : 'not connected'
-  }`
+  const state = machine.connected ? 'connected' : 'not connected'
+  machineInfo.innerHTML = `${number}<span title="${machine.name}, ${state}"><span class="dot${machine.connected ? ' connected' : ''}"></span>${machine.name}</span>`
 }
 
-/** Status bar, middle: size, stitch ratio, and whether the imported image is still kept. */
+/** The size button: size, colors, stitch ratio, and whether the imported image is still kept. */
 const updatePatternInfo = () => {
-  patternInfo.textContent = [
-    `${width} × ${height}`,
-    `${colors} colors`,
-    `ratio ${aspect}`,
-    ...(importedImage ? ['image kept for resizing until you draw'] : []),
-  ].join(' · ')
+  const extra = [`ratio ${aspect}`, ...(importedImage ? ['image kept'] : [])].join(' · ')
+  sizeBtn.innerHTML = `<b>${width} × ${height}</b> <span class="dim">${colors} colors · ${extra}</span> <i class="las la-angle-down caret"></i>`
+  sizeBtn.dataset.tooltip = importedImage
+    ? 'Size, stitch ratio and crop · the imported image is kept for resizing until you draw'
+    : 'Size, stitch ratio and crop'
 }
 
 /** Ask for a serial port and connect the machine to it; false if no port was picked. */
@@ -1241,7 +1257,7 @@ const init = () => {
   updateToolUI()
   // toolbar buttons don't keep the focus when clicked: no focus ring, and Space or Enter later
   // doesn't press the last one again (fields in the panes still take it)
-  for (const bar of document.querySelectorAll<HTMLElement>('.toolbar'))
+  for (const bar of document.querySelectorAll<HTMLElement>('.toolbar, .appBar'))
     bar.addEventListener('mousedown', (e) => {
       const t = e.target as HTMLElement
       if (t.closest('button') && !t.closest('input, select, textarea')) e.preventDefault()
@@ -1283,6 +1299,9 @@ const init = () => {
 
   const resizeObserver = new ResizeObserver(onResize)
   resizeObserver.observe(canvas, { box: 'content-box' })
+  // the window or the bars changed: fit the pattern again
+  new ResizeObserver(layoutCanvas).observe(workspace)
+  $('toastClose').addEventListener('click', hideToast)
 
   canvas.addEventListener('mousedown', handleCanvasMouseDown, false)
   canvas.addEventListener('mouseup', handleCanvasMouseUp, false)
