@@ -11,7 +11,7 @@ export class KnitRenderer {
   private gl: WebGLRenderingContext
   private program: WebGLProgram
   private texture: WebGLTexture
-  private uniforms: Record<'resolution' | 'texResolution' | 'tex', WebGLUniformLocation | null>
+  private uniforms: Record<'resolution' | 'texResolution' | 'tex' | 'origin' | 'size', WebGLUniformLocation | null>
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // kept after drawing, so the canvas can be saved as an image
@@ -52,16 +52,30 @@ export class KnitRenderer {
       resolution: gl.getUniformLocation(this.program, 'u_resolution'),
       texResolution: gl.getUniformLocation(this.program, 'u_tex0Resolution'),
       tex: gl.getUniformLocation(this.program, 'u_tex0'),
+      origin: gl.getUniformLocation(this.program, 'u_origin'),
+      size: gl.getUniformLocation(this.program, 'u_size'),
     }
   }
 
+  /** Let the GPU context go (a renderer made for one picture, like an export). */
+  dispose() {
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
+
   /**
-   * Draw `pattern` (one pixel per stitch) knitted, filling the canvas at its shown size (or
-   * `cssW` x `cssH`), at the screen's pixel density.
+   * Draw `pattern` (one pixel per stitch) knitted, on a canvas of `cssW` x `cssH` (by default its
+   * shown size) at `dpr` pixels per CSS pixel. The pattern fills `rect` (CSS pixels from the
+   * canvas's top left, by default the whole canvas); the rest is transparent. Zoomed in, the rect
+   * is larger than the canvas and only the part in view is drawn.
    */
-  draw(pattern: HTMLCanvasElement | ImageData, cssW = this.canvas.clientWidth, cssH = this.canvas.clientHeight) {
+  draw(
+    pattern: HTMLCanvasElement | ImageData,
+    cssW = this.canvas.clientWidth,
+    cssH = this.canvas.clientHeight,
+    rect = { x: 0, y: 0, w: cssW, h: cssH },
+    dpr = window.devicePixelRatio || 1,
+  ) {
     const { gl, canvas } = this
-    const dpr = window.devicePixelRatio || 1
     const w = Math.max(1, Math.round(cssW * dpr))
     const h = Math.max(1, Math.round(cssH * dpr))
     if (canvas.width !== w || canvas.height !== h) {
@@ -69,11 +83,16 @@ export class KnitRenderer {
       canvas.height = h
     }
     gl.viewport(0, 0, w, h)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
     gl.bindTexture(gl.TEXTURE_2D, this.texture)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pattern)
     gl.uniform2f(this.uniforms.resolution, w, h)
     gl.uniform2f(this.uniforms.texResolution, pattern.width, pattern.height)
     gl.uniform1i(this.uniforms.tex, 0)
+    // GL counts rows from the bottom
+    gl.uniform2f(this.uniforms.origin, rect.x * dpr, h - (rect.y + rect.h) * dpr)
+    gl.uniform2f(this.uniforms.size, rect.w * dpr, rect.h * dpr)
     gl.drawArrays(gl.TRIANGLES, 0, 6)
   }
 }

@@ -1,5 +1,10 @@
 #ifdef GL_ES
+// zoomed in, pixel positions run into the thousands: mediump isn't enough where highp exists
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 #endif
 
 uniform vec2 u_resolution;
@@ -8,6 +13,9 @@ uniform float u_time;
 
 uniform sampler2D u_tex0;
 uniform vec2 u_tex0Resolution;
+// where the pattern is on the canvas, in pixels: its bottom-left corner and its size
+uniform vec2 u_origin;
+uniform vec2 u_size;
 
 const mat2 m = mat2( 0.80,  0.60, -0.60,  0.80 );
 const float PI = 3.1415926535;
@@ -52,7 +60,12 @@ vec2 rotate(vec2 v, float a) {
 
 void main() {
 
-  vec2 st = gl_FragCoord.xy/u_resolution;
+  vec2 st = (gl_FragCoord.xy - u_origin)/u_size;
+  // around the pattern: nothing (the workspace shows through)
+  if (st.x < 0. || st.y < 0. || st.x > 1. || st.y > 1.) {
+    gl_FragColor = vec4(0.);
+    return;
+  }
   vec3 color = vec3(0.0);
 
   st *= u_tex0Resolution;      // Scale up the space by 3

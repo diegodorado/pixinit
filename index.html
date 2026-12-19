@@ -126,12 +126,19 @@
       </div>
     </div>
 
-    <!-- the pattern, fitted to the space between the bar and the rail (layoutCanvas) -->
+    <!-- the pattern, zoomed and panned in the space between the bar and the rail (layoutCanvas);
+         the knitted look is drawn over the whole space, the pattern's place in it from the wrapper -->
     <main id="workspace">
+      <canvas id="knitCanvas"></canvas>
       <div id="canvasWrapper">
         <span id="cursor"></span>
         <canvas id="canvas"></canvas>
-        <canvas id="knitCanvas" width="1024" height="1024"></canvas>
+      </div>
+      <div id="zoomBar" class="zoomBar">
+        <button id="zoomOutBtn" data-tooltip="Zoom out (−)" aria-label="Zoom out"><i class="las la-minus"></i></button>
+        <span id="zoomPct" class="pct"></span>
+        <button id="zoomInBtn" data-tooltip="Zoom in (+)" aria-label="Zoom in"><i class="las la-plus"></i></button>
+        <button id="zoomFitBtn" data-tooltip="Fit (0)" aria-label="Fit"><i class="las la-expand"></i></button>
       </div>
     </main>
 

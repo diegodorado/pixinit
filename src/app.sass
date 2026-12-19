@@ -1037,22 +1037,69 @@ $rail-width: 64px
     margin-top: 16px
 
 
-// the pattern's space, right of the rail and under the bar; the pattern is fitted in it (layoutCanvas)
+// the pattern's space, right of the rail and under the bar; the pattern is zoomed and panned in it
+// (layoutCanvas)
 #workspace
   position: fixed
   top: $bar-height
   left: $rail-width
   right: 0
   bottom: 0
-  display: flex
-  align-items: center
-  justify-content: center
+  overflow: hidden
   background: #0c0c0c
+  touch-action: none
+  // Space held, or dragging: the hand
+  &.panReady, &.panReady #canvas
+    cursor: grab
+  &.panning, &.panning #canvas
+    cursor: grabbing
 #canvasWrapper
-  flex: none
-  position: relative
+  position: absolute
   border: 1px solid #fafafa
   box-sizing: content-box
+
+// zoom out, the zoom, zoom in, fit: the workspace's bottom-right corner
+.zoomBar
+  position: absolute
+  right: 16px
+  bottom: 16px
+  display: flex
+  align-items: center
+  background: #111
+  border: 1px solid #fafafa
+  z-index: 10
+  button
+    width: 32px
+    height: 32px
+    padding: 0
+    border: none
+    background: none
+    color: #fafafa
+    font-size: 18px
+    cursor: pointer
+    &:hover
+      background: #333
+    &:focus, &:focus-visible
+      outline: none
+  .pct
+    width: 52px
+    text-align: center
+    font-size: 15px
+  // tooltip above the button
+  [data-tooltip]
+    position: relative
+    &:hover::before
+      content: attr(data-tooltip)
+      position: absolute
+      bottom: calc(100% + 8px)
+      right: 0
+      white-space: nowrap
+      font: 15px Inconsolata
+      line-height: 1
+      padding: 8px 10px
+      color: #111
+      background: #fafafa
+      pointer-events: none
 #cursor
   border: 1px dashed grey
   position: absolute

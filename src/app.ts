@@ -53,6 +53,7 @@ const exportMenu = $<HTMLUListElement>('exportMenu')
 const paletteBtns = [$('paletteBtn0'), $('paletteBtn1'), $('paletteBtn2'), $('paletteBtn3')]
 const canvasWrapper = $('canvasWrapper')
 const workspace = $('workspace')
+const zoomPct = $('zoomPct')
 const sizeBtn = $('sizeBtn')
 const statusEl = $('status')
 const toast = $('toast')
@@ -134,7 +135,10 @@ const drawPattern = (context: CanvasRenderingContext2D, shown = shownThreads()) 
   context.putImageData(image, 0, 0)
 }
 
-const drawKnit = () => knitView.draw(canvas)
+/** The knitted look over the whole workspace, the pattern where the wrapper puts it. */
+const drawKnit = () => {
+  if (knitRect.w > 0) knitView.draw(canvas, workspace.clientWidth, workspace.clientHeight, knitRect)
+}
 
 /** Redraw the canvas (and the knit preview) from the pattern. */
 const render = () => {
@@ -226,7 +230,7 @@ const commitDrawing = () => {
 }
 
 const handleCanvasMouseDown = (ev: MouseEvent) => {
-  if (ev.button !== 0) return
+  if (ev.button !== 0 || spaceDown) return
   moveCursor(ev)
   // no painting while resizing: cancel would throw the strokes away
   if (sizePane.isOpen) return
@@ -365,18 +369,139 @@ const pickGalleryImage = (g: GalleryImage) => {
   importImage(g.thumbnail, g.title, () => setStatus(g.attribution, 'info', true), g.pixelated, true)
 }
 
-/** Space kept around the pattern in the workspace, in CSS pixels. */
-const CANVAS_MARGIN = 24
+// --- zoom and pan: the pattern's scale over its fitted size (1 is fitted), and how far its
+// center is from the workspace's center, in CSS pixels
 
-/** The pattern at its knitted shape (columns by rows times the stitch ratio), as large as fits the workspace. */
+/** Space kept around the fitted pattern in the workspace, in CSS pixels. */
+const CANVAS_MARGIN = 24
+const ZOOM_MIN = 0.5
+/** Zoomed in, a stitch is at most this wide, in CSS pixels. */
+const MAX_STITCH_PX = 96
+const ZOOM_STEP = 1.25
+/** Panned away, at least this much of the pattern stays in view. */
+const KEEP_IN_VIEW = 48
+
+let zoom = 1
+let panX = 0
+let panY = 0
+/** The size shown last: another size starts fitted. */
+let shownSize = ''
+/** The pattern's place in the workspace (CSS pixels), where the knitted look is drawn. */
+let knitRect = { x: 0, y: 0, w: 0, h: 0 }
+
+/** The pattern's knitted shape: columns by rows times the stitch ratio. */
+const shapeRatio = () => width / (height * aspect)
+
+/** The fitted pattern's width in the workspace. */
+const fitWidth = (room: DOMRect) =>
+  Math.max(1, Math.min(room.width - 2 * CANVAS_MARGIN, (room.height - 2 * CANVAS_MARGIN) * shapeRatio()))
+
+const maxZoom = (fitW: number) => Math.max(1, (MAX_STITCH_PX * width) / fitW)
+
+/** Size and place the pattern for the zoom and pan, and draw it knitted there. */
 const layoutCanvas = () => {
-  const ratio = width / (height * aspect)
+  const size = `${width}x${height}`
+  if (size !== shownSize) {
+    shownSize = size
+    zoom = 1
+    panX = panY = 0
+  }
   const room = workspace.getBoundingClientRect()
-  const w = Math.max(1, Math.min(room.width - 2 * CANVAS_MARGIN, (room.height - 2 * CANVAS_MARGIN) * ratio))
-  canvasWrapper.style.width = `${Math.floor(w)}px`
-  canvasWrapper.style.height = `${Math.floor(w / ratio)}px`
+  const fitW = fitWidth(room)
+  zoom = clamp(zoom, ZOOM_MIN, maxZoom(fitW))
+  const w = Math.round(fitW * zoom)
+  const h = Math.round((fitW * zoom) / shapeRatio())
+  panX = clamp(panX, -(room.width + w) / 2 + KEEP_IN_VIEW, (room.width + w) / 2 - KEEP_IN_VIEW)
+  panY = clamp(panY, -(room.height + h) / 2 + KEEP_IN_VIEW, (room.height + h) / 2 - KEEP_IN_VIEW)
+  const x = Math.round(room.width / 2 + panX - w / 2)
+  const y = Math.round(room.height / 2 + panY - h / 2)
+  // the wrapper's 1px border goes around the pattern
+  canvasWrapper.style.left = `${x - 1}px`
+  canvasWrapper.style.top = `${y - 1}px`
+  canvasWrapper.style.width = `${w}px`
+  canvasWrapper.style.height = `${h}px`
+  knitRect = { x, y, w, h }
+  zoomPct.textContent = `${Math.round(zoom * 100)}%`
   updatePatternInfo()
   updateCursorSize()
+  drawKnit()
+}
+
+let layoutFrame = 0
+/** Lay out on the next frame (a drag or a wheel fires faster than that). */
+const scheduleLayout = () => {
+  cancelAnimationFrame(layoutFrame)
+  layoutFrame = requestAnimationFrame(layoutCanvas)
+}
+
+/** Zoom to `next`, keeping the point under (clientX, clientY) in place (by default the middle). */
+const zoomTo = (next: number, clientX?: number, clientY?: number) => {
+  const room = workspace.getBoundingClientRect()
+  next = clamp(next, ZOOM_MIN, maxZoom(fitWidth(room)))
+  const px = (clientX ?? room.left + room.width / 2) - (room.left + room.width / 2)
+  const py = (clientY ?? room.top + room.height / 2) - (room.top + room.height / 2)
+  panX = px - ((px - panX) * next) / zoom
+  panY = py - ((py - panY) * next) / zoom
+  zoom = next
+  scheduleLayout()
+}
+
+const fitView = () => {
+  zoom = 1
+  panX = panY = 0
+  scheduleLayout()
+}
+
+/** Space held: dragging pans instead of drawing. */
+let spaceDown = false
+let panning: { x: number; y: number } | null = null
+
+const setSpaceDown = (down: boolean) => {
+  spaceDown = down
+  workspace.classList.toggle('panReady', down)
+}
+
+/** Wheel or pinch zooms at the pointer; a middle drag, a drag with Space or a drag off the pattern pans. */
+const bindZoomAndPan = () => {
+  workspace.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      // a mouse wheel's notches (lines, in some browsers) or a trackpad's fine steps
+      const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1)
+      zoomTo(zoom * Math.exp(-delta * 0.002), e.clientX, e.clientY)
+    },
+    { passive: false },
+  )
+  workspace.addEventListener('pointerdown', (e) => {
+    const pan = e.button === 1 || (e.button === 0 && (spaceDown || e.target === workspace))
+    if (!pan) return
+    // no drawing (the canvas's mousedown doesn't follow) and no middle-button autoscroll
+    e.preventDefault()
+    panning = { x: e.clientX, y: e.clientY }
+    workspace.setPointerCapture(e.pointerId)
+    workspace.classList.add('panning')
+  })
+  workspace.addEventListener('pointermove', (e) => {
+    if (!panning) return
+    panX += e.clientX - panning.x
+    panY += e.clientY - panning.y
+    panning = { x: e.clientX, y: e.clientY }
+    scheduleLayout()
+  })
+  const endPan = () => {
+    panning = null
+    workspace.classList.remove('panning')
+  }
+  workspace.addEventListener('pointerup', endPan)
+  workspace.addEventListener('pointercancel', endPan)
+  workspace.addEventListener('mousedown', (e) => {
+    if (e.button === 1) e.preventDefault()
+  })
+  $('zoomInBtn').addEventListener('click', () => zoomTo(zoom * ZOOM_STEP))
+  $('zoomOutBtn').addEventListener('click', () => zoomTo(zoom / ZOOM_STEP))
+  $('zoomFitBtn').addEventListener('click', fitView)
+  window.addEventListener('blur', () => setSpaceDown(false))
 }
 
 const setAspect = (a: number) => {
@@ -603,7 +728,15 @@ const onDownloadClick = () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-const onExportClick = () => downloadDataUrl('knit.jpg', knitCanvas.toDataURL('image/jpeg', 1.0))
+/** The whole pattern knitted (not the view on screen), at up to 16 pixels a stitch. */
+const onExportClick = () => {
+  const scale = Math.min(16, 4096 / Math.max(width, height * aspect))
+  const out = document.createElement('canvas')
+  const renderer = new KnitRenderer(out)
+  renderer.draw(canvas, Math.round(width * scale), Math.round(height * aspect * scale), undefined, 1)
+  downloadDataUrl('knit.jpg', out.toDataURL('image/jpeg', 1.0))
+  renderer.dispose()
+}
 
 /** A short link for a pattern, or null if it can't be made. */
 const shortLink = async (hash: string): Promise<string | null> => {
@@ -1301,6 +1434,16 @@ const init = () => {
   resizeObserver.observe(canvas, { box: 'content-box' })
   // the window or the bars changed: fit the pattern again
   new ResizeObserver(layoutCanvas).observe(workspace)
+  bindZoomAndPan()
+  window.addEventListener(
+    'keyup',
+    (e) => {
+      if (e.code !== 'Space' || !spaceDown) return
+      e.preventDefault()
+      setSpaceDown(false)
+    },
+    true,
+  )
   $('toastClose').addEventListener('click', hideToast)
 
   canvas.addEventListener('mousedown', handleCanvasMouseDown, false)
@@ -1344,6 +1487,19 @@ const init = () => {
         return
       }
       if (asking() || view !== 'draw') return
+      // zoom: + and − (with or without Ctrl/⌘, instead of the browser's zoom), 0 fits
+      if (['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code)) {
+        e.preventDefault()
+        if (e.code === 'Digit0' || e.code === 'Numpad0') fitView()
+        else zoomTo(e.code === 'Equal' || e.code === 'NumpadAdd' ? zoom * ZOOM_STEP : zoom / ZOOM_STEP)
+        return
+      }
+      if (e.code === 'Space') {
+        // held: drag to pan (and no button pressed by it)
+        e.preventDefault()
+        if (!spaceDown) setSpaceDown(true)
+        return
+      }
       const digit = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)
       if (digit !== -1 && digit < colors) changePaletteIndex(digit)
       else if (e.code === 'KeyP') setTool('pencil')
