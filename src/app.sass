@@ -1259,14 +1259,13 @@ $rail-width: 64px
     overflow-y: auto
     padding: 16px 20px
   // a catalog yarn dragged: every pattern color can take it, the one under the pointer will
+  // a catalog yarn dragged: the pattern colors fade, the one under the pointer comes back
   .yarnTiles.dropping .yarnTile
-    outline: 1px dashed #777
-    outline-offset: 3px
+    opacity: 0.35
     &.dropUse
-      outline: 1px solid #fafafa
-      transform: translateY(-3px)
+      opacity: 1
   .yarnTile
-    transition: transform 0.12s
+    transition: opacity 0.12s
   // the selected yarn on the pattern: Position, Use as color / Swap with
   .yarnSlots
     margin: 14px 0 4px
