@@ -987,7 +987,6 @@ const picker = createThreadPicker({
     updateSelectedColor()
     render()
   },
-  manageYarns: (color) => setView('yarns', true, color),
 })
 const closeThreadPicker = () => picker.close()
 
@@ -1159,6 +1158,7 @@ const viewFromUrl = (): ViewId => {
 const updateViewButtons = () => {
   importViewBtn.classList.toggle('open', view === 'import')
   serialBtn.classList.toggle('open', view === 'machine')
+  $('yarnsBtn').classList.toggle('open', view === 'yarns')
   document.body.dataset.view = view
 }
 
@@ -1490,6 +1490,8 @@ const init = () => {
 
   filepicker.addEventListener('change', handleFileChange)
   serialBtn.addEventListener('click', onSerialClick)
+  // the yarns view opens at the yarn being drawn with
+  $('yarnsBtn').addEventListener('click', () => setView('yarns', true, threads[paletteIndex]))
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
   importViewBtn.addEventListener('click', () => (importedImage ? setView('import') : filepicker.click()))
   // an image dropped on the import view (or on the drawing) is imported

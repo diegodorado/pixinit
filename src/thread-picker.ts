@@ -1,6 +1,6 @@
 // The thread picker: a grid of every yarn, floating right of the rail, beside the slot's swatch.
 // Hovering a color previews it (swapping with the slot that uses it, if any), clicking keeps it.
-// Adding and changing yarns is in the yarns view (yarns-page.ts), opened from its button.
+// Adding and changing yarns is in the yarns view (yarns-page.ts), opened from the bar.
 import { pickThread, sortByHue } from './pattern.ts'
 import { $ } from './util.ts'
 
@@ -18,8 +18,6 @@ export interface PickerHost {
   selectSlot(slot: number): void
   /** Knit with these yarns (one undo step if they changed). */
   keepThreads(next: string[]): void
-  /** Open the yarns view, at this yarn. */
-  manageYarns(color: string): void
 }
 
 export function createThreadPicker(app: PickerHost) {
@@ -82,11 +80,6 @@ export function createThreadPicker(app: PickerHost) {
     if (thread !== null) app.setPreview(pickThread(app.threads, app.paletteIndex, thread))
   })
   threadSwatches.addEventListener('mouseleave', () => app.setPreview(null))
-  $('manageYarnsBtn').addEventListener('click', () => {
-    const color = app.threads[app.paletteIndex]
-    closeThreadPicker()
-    app.manageYarns(color)
-  })
 
   return {
     open: openThreadPicker,
