@@ -359,9 +359,10 @@ $rail-width: 64px
         color: #111
         box-shadow: none
 
-  // tooltip, right of the rail
+  // tooltip, right of the rail (none while a color is dragged)
   [data-tooltip]
     position: relative
+  &:not(.reordering) [data-tooltip]
     &:hover:not(.open)::before
       content: attr(data-tooltip)
       position: absolute
@@ -1061,10 +1062,9 @@ $rail-width: 64px
   .palette
     position: relative
     touch-action: none
-    // the color being dragged: a little bigger, over the others (its own ring is enough)
+    // the dragged color's place, faded (the color itself follows the pointer: .paletteGhost)
     &.dragging
-      z-index: 1
-      transform: scale(1.08)
+      opacity: 0.3
     &:after
       display: block
       content: ""
@@ -1467,3 +1467,12 @@ $rail-width: 64px
         padding: 0 18px 18px
         font-size: 15px
         opacity: 0.75
+
+// the rail's color being dragged, under the pointer (its place stays faded in the rail)
+.paletteGhost
+  position: fixed
+  z-index: 3000
+  box-sizing: border-box
+  border: 1px solid #fafafa
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6)
+  pointer-events: none

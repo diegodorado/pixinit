@@ -1327,7 +1327,16 @@ const slidePalette = (from: number, to: number) => {
 const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   let suppressClick = false
-  let drag: { startY: number; at: number; active: boolean; before?: Snapshot } | null = null
+  let drag: {
+    startY: number
+    at: number
+    active: boolean
+    before?: Snapshot
+    /** The color under the pointer, while its place stays faded in the rail. */
+    ghost?: HTMLElement
+    /** From the pointer to the ghost's top. */
+    offsetY?: number
+  } | null = null
   btn.addEventListener('click', (e) => {
     if (suppressClick) {
       // the click that ends a long press or a drag
@@ -1364,7 +1373,21 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
       // the dragged color is the one drawn with (it follows it as it moves)
       changePaletteIndex(drag.at)
       paletteBtns[drag.at].classList.add('dragging')
+      $('colorBar').classList.add('reordering')
+      const r = btn.getBoundingClientRect()
+      const ghost = document.createElement('div')
+      ghost.className = 'paletteGhost'
+      Object.assign(ghost.style, {
+        left: `${r.left}px`,
+        width: `${r.width}px`,
+        height: `${r.height}px`,
+        backgroundColor: threads[drag.at],
+      })
+      document.body.append(ghost)
+      drag.ghost = ghost
+      drag.offsetY = r.top - drag.startY
     }
+    drag.ghost!.style.top = `${e.clientY + drag.offsetY!}px`
     const to = slotAtY(e.clientY)
     if (to === drag.at) return
     paletteBtns[drag.at].classList.remove('dragging')
@@ -1377,6 +1400,8 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
     clearTimeout(timer)
     if (drag?.active) {
       paletteBtns[drag.at].classList.remove('dragging')
+      drag.ghost?.remove()
+      $('colorBar').classList.remove('reordering')
       suppressClick = true
       if (drag.at !== slot) {
         undoHistory.push(drag.before!)
