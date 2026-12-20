@@ -486,22 +486,16 @@ export function createPlayView(host: PlayViewHost) {
 
   /** Shades (0 lightest) on a card's canvas, in the yarns. */
   /**
-   * A cover as it would be played: knitted at the resolution chosen (one renderer, off the page, for
-   * them all, copied onto each card), or its pixels as they are.
+   * A cover knitted, always at half: finer stitches are too small on a card, and stripe it (one
+   * renderer, off the page, for them all, copied onto each card).
    */
   const paintCover = (c: HTMLCanvasElement, shades: Uint8Array) => {
     const ctx = c.getContext('2d')!
-    if (res === 'pixels') {
-      c.width = SCREEN_W
-      c.height = SCREEN_H
-      ctx.putImageData(imageOf(shades, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
-      return
-    }
     const dpr = window.devicePixelRatio || 1
     const W = Math.max(1, c.clientWidth)
     const H = Math.max(1, c.clientHeight)
-    const { w, h } = sizeAt(WHOLE, res)
-    // the screen's shape at this resolution, fitted on the card
+    const { w, h } = sizeAt(WHOLE, 'half')
+    // the screen's shape, fitted on the card
     const fit = Math.min(W / w, H / (h * aspect))
     const box = { x: (W - w * fit) / 2, y: (H - h * aspect * fit) / 2, w: w * fit, h: h * aspect * fit }
     coverKnit ??= new KnitRenderer(document.createElement('canvas'))
@@ -763,7 +757,6 @@ export function createPlayView(host: PlayViewHost) {
     res = r
     localStorage.setItem(RES_KEY, res)
     showState()
-    if (!picker.hidden) renderPicker()
     draw()
   })
   const toggleSound = () => {
