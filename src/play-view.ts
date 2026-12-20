@@ -184,7 +184,7 @@ export function createPlayView(host: PlayViewHost) {
   const applyPalette = (id: string) => {
     palette = paletteById(id)
     readYarns()
-    if (!picker.hidden) renderPicker()
+    if (!picker.hidden) repaintCovers()
     draw()
   }
 
@@ -588,6 +588,23 @@ export function createPlayView(host: PlayViewHost) {
     c.getContext('2d')!.putImageData(imageOf(shades, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
   }
 
+  /** Your games' covers, as last listed. */
+  const yourCovers = new Map<string, Uint8Array>()
+
+  /** The covers in other yarns, on the cards as they are: nothing rebuilt, nothing moves. */
+  const repaintCovers = () => {
+    gamesEl.querySelectorAll<HTMLCanvasElement>('.game.bundled canvas').forEach((c, i) => {
+      coverOf(GAMES[i]).then(
+        (shades) => paintCover(c, shades),
+        () => {},
+      )
+    })
+    for (const [id, cover] of yourCovers) {
+      const c = gamesEl.querySelector<HTMLCanvasElement>(`[data-rom="${id}"] canvas`)
+      if (c) paintCover(c, cover)
+    }
+  }
+
   /** Your games, kept in the browser: after the card that opens one, newest first. */
   const renderYours = async () => {
     const roms = await listRoms().catch(() => [] as SavedRom[])
@@ -609,8 +626,10 @@ export function createPlayView(host: PlayViewHost) {
         )
         .join(''),
     )
+    yourCovers.clear()
     for (const r of roms) {
       const c = gamesEl.querySelector<HTMLCanvasElement>(`[data-rom="${r.id}"] canvas`)
+      if (r.cover) yourCovers.set(r.id, r.cover)
       if (c && r.cover) paintCover(c, r.cover)
     }
   }
