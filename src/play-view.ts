@@ -426,6 +426,11 @@ export function createPlayView(host: PlayViewHost) {
   // ---- the bar and the scrubber ----
 
   const showState = () => {
+    // over the games, the bar has only what matters there: the palette (the covers are in it), the
+    // way back to the game (when there is one) and Done
+    const game = !!gb && picker.hidden
+    gamesBtn.hidden = !gb
+    for (const el of [titleEl, resEl, soundBtn, keysBtn.parentElement!, fullBtn, pauseBtn]) el.hidden = !game
     titleEl.textContent = title
     resEl.innerHTML = RESES.map((r) => {
       const w = stitchesAcross(r)
