@@ -3,12 +3,13 @@
 // is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
 // pause, step back through them, and capture a frame: cropped, sized, into the library.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
+import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
 import { hexToOklch } from './color.ts'
 import { type Crop, losslessWidth, rowsFor, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library } from './library.ts'
 import { MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, SLOTS, toRgba, type PatternState } from './pattern.ts'
-import { clamp } from './util.ts'
+import { clamp, escapeHtml as esc } from './util.ts'
 
 export interface PlayViewHost {
   library: Library
@@ -55,7 +56,9 @@ export function createPlayView(host: PlayViewHost) {
   const modal = document.getElementById('playModal')!
   const stage = modal.querySelector<HTMLElement>('.playStage')!
   const canvas = modal.querySelector<HTMLCanvasElement>('#playCanvas')!
-  const empty = modal.querySelector<HTMLElement>('#playEmpty')!
+  const picker = modal.querySelector<HTMLElement>('#playPicker')!
+  const gamesEl = modal.querySelector<HTMLElement>('#playGames')!
+  const gamesBtn = modal.querySelector<HTMLButtonElement>('#playGamesBtn')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
   const romBtn = modal.querySelector<HTMLButtonElement>('#playRomBtn')!
@@ -81,6 +84,8 @@ export function createPlayView(host: PlayViewHost) {
   let audio: AudioContext | null = null
   let gb: GameBoy | null = null
   let title = ''
+  /** The bundled game playing (null: none, or a file of your own). */
+  let game: BundledGame | null = null
   let paused = false
   let raf = 0
   let lastTime = 0
@@ -192,7 +197,7 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   const startCapture = () => {
-    if (!frames.length) return
+    if (!frames.length || !picker.hidden) return
     setPaused(true)
     capturing = true
     capturePane.hidden = cropEl.hidden = false
@@ -281,11 +286,13 @@ export function createPlayView(host: PlayViewHost) {
   // ---- the bar and the scrubber ----
 
   const showState = () => {
-    empty.hidden = !!gb
-    titleEl.textContent = title
-    pauseBtn.disabled = !gb
+    titleEl.innerHTML = game
+      ? `${esc(game.title)} <span class="dim">by ${esc(game.author)} · <a href="${licenseUrl(game)}" target="_blank" rel="noopener">${esc(game.license)}</a></span>`
+      : esc(title)
+    gamesBtn.classList.toggle('selected', !picker.hidden)
     pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Pause'
-    captureBtn.disabled = !frames.length || capturing
+    captureBtn.disabled = !frames.length || capturing || !picker.hidden
+    pauseBtn.disabled = !gb || !picker.hidden
     scrub.hidden = !paused || !frames.length
     if (!scrub.hidden) {
       scrubRange.max = String(frames.length - 1)
@@ -303,7 +310,8 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   const setPaused = (p: boolean) => {
-    if (!gb || p === paused) return
+    // the picker over the game: it stays paused
+    if (!gb || p === paused || (!p && !picker.hidden)) return
     paused = p
     if (!paused) endCapture()
     if (paused) {
@@ -343,17 +351,99 @@ export function createPlayView(host: PlayViewHost) {
     note(`Kept “${item.name}” in the library`)
   }
 
+  // ---- the games that come with pixinit ----
+
+  /** Each game's cover as shades (its grays: white 0 to black 3), read once. */
+  const covers = new Map<string, Promise<Uint8Array>>()
+  const coverOf = (g: BundledGame) => {
+    let p = covers.get(g.id)
+    if (!p) {
+      p = new Promise<Uint8Array>((resolve, reject) => {
+        const img = new Image()
+        img.onload = () => {
+          const c = document.createElement('canvas')
+          c.width = SCREEN_W
+          c.height = SCREEN_H
+          const ctx = c.getContext('2d', { willReadFrequently: true })!
+          ctx.drawImage(img, 0, 0)
+          const { data } = ctx.getImageData(0, 0, SCREEN_W, SCREEN_H)
+          const shades = new Uint8Array(SCREEN_W * SCREEN_H)
+          for (let i = 0; i < shades.length; i++) shades[i] = 3 - Math.round(data[i * 4] / 85)
+          resolve(shades)
+        }
+        img.onerror = reject
+        img.src = coverUrl(g)
+      })
+      covers.set(g.id, p)
+    }
+    return p
+  }
+
+  /** The cards: the cover in your yarns, what the game is, its credits, license and source. */
+  const renderPicker = () => {
+    gamesEl.innerHTML = GAMES.map(
+      (g) => `<div class="game${g.id === game?.id ? ' on' : ''}">
+        <button class="play" data-id="${esc(g.id)}" title="Play ${esc(g.title)}">
+          <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
+          <b>${esc(g.title)}</b>
+          <span class="by">${esc(g.author)} · ${esc(g.kind)}</span>
+        </button>
+        ${g.credits ? `<span class="credits">${esc(g.credits)}</span>` : ''}
+        <span class="links"><a href="${licenseUrl(g)}" target="_blank" rel="noopener">${esc(g.license)}</a> · <a href="${esc(g.source)}" target="_blank" rel="noopener">Source</a></span>
+      </div>`,
+    ).join('')
+    gamesEl.querySelectorAll<HTMLCanvasElement>('canvas').forEach(async (c, i) => {
+      const shades = await coverOf(GAMES[i]).catch(() => null)
+      if (!shades) return
+      const cells = new Uint8Array(shades.length)
+      for (let j = 0; j < shades.length; j++) cells[j] = slotOf[shades[j]]
+      const image = new ImageData(SCREEN_W, SCREEN_H)
+      toRgba(cells, threads, image.data)
+      c.getContext('2d')!.putImageData(image, 0, 0)
+    })
+  }
+
+  const showPicker = (on: boolean) => {
+    if (on) {
+      setPaused(true)
+      endCapture()
+      renderPicker()
+    }
+    picker.hidden = !on
+    showState()
+  }
+
+  gamesEl.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>('button.play')
+    const g = b && GAMES.find((x) => x.id === b.dataset.id)
+    if (g) load(g)
+  })
+  gamesBtn.addEventListener('click', () => {
+    if (picker.hidden) showPicker(true)
+    // back to the game, paused where it was
+    else if (gb) showPicker(false)
+  })
+
   // ---- the game ----
 
-  const load = async (file: File) => {
+  /** Start a game: one of the bundled ones, or a file of your own. */
+  const load = async (from: BundledGame | File) => {
     // made on a click, so it may play
     audio ??= new AudioContext()
     try {
-      const rom = await file.arrayBuffer()
+      const rom =
+        from instanceof File
+          ? await from.arrayBuffer()
+          : await fetch(romUrl(from)).then((r) => {
+              if (!r.ok) throw new Error(`${from.title} could not be loaded`)
+              return r.arrayBuffer()
+            })
       const next = await GameBoy.start(rom, audio, keepFrame)
       gb?.destroy()
       gb = next
-      title = romTitle(new Uint8Array(rom)) || file.name.replace(/\.[^.]*$/, '')
+      game = from instanceof File ? null : from
+      title = game?.title ?? (romTitle(new Uint8Array(rom)) || (from as File).name.replace(/\.[^.]*$/, ''))
+      picker.hidden = true
       frames.length = 0
       endCapture()
       crop = { ...WHOLE }
@@ -517,6 +607,7 @@ export function createPlayView(host: PlayViewHost) {
   const open = () => {
     modal.hidden = false
     readYarns()
+    if (!gb) showPicker(true)
     showState()
     draw()
     lastTime = 0

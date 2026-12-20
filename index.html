@@ -272,7 +272,8 @@
       <div class="dialog play" role="dialog" aria-label="Game Boy">
         <header class="viewBar">
           <h2>Game Boy</h2>
-          <button id="playRomBtn" title="A Game Boy game: .gb or .gbc"><i class="las la-folder-open"></i> Load game</button>
+          <button id="playGamesBtn" title="The games that come with pixinit"><i class="las la-th"></i> Games</button>
+          <button id="playRomBtn" title="A Game Boy game of your own: .gb or .gbc"><i class="las la-folder-open"></i> Open file</button>
           <input id="playRomFile" type="file" accept=".gb,.gbc" hidden />
           <span id="playTitle" class="playTitle"></span>
           <span id="playNote" class="playNote" role="status"></span>
@@ -291,7 +292,12 @@
               <span class="handle" data-corner="sw"></span>
               <span class="handle" data-corner="se"></span>
             </div>
-            <p id="playEmpty" class="playEmpty">Load a Game Boy game (.gb or .gbc), or drop one here, to play it knitted.<br />Pause to step back through the last 3 seconds and capture a frame as a pattern.</p>
+            <!-- the games that come with pixinit (src/gb-games.ts), each with its credits and license -->
+            <div id="playPicker" class="playPicker" hidden>
+              <p class="lead">Pick a game to play it knitted, in your yarns. Pause to step back through the last 3 seconds and capture a frame as a pattern. Or open a game of your own (.gb or .gbc), or drop it here.</p>
+              <div id="playGames" class="games"></div>
+              <p class="about">These are homebrew games, made by their authors and shared under their own licenses: each one links its license and its source. The ROMs come from <a href="https://hh.gbdev.io" target="_blank" rel="noopener">Homebrew Hub</a>. The Game Boy is <a href="https://github.com/binji/binjgb" target="_blank" rel="noopener">binjgb</a> by Ben Smith (<a href="gb/LICENSE-binjgb.txt" target="_blank" rel="noopener">MIT</a>).</p>
+            </div>
           </div>
           <!-- the frame shown as a pattern: the crop (on the frame), its width (the rows follow) -->
           <aside id="playCapture" class="playCapture" hidden>
