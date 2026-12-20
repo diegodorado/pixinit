@@ -35,8 +35,8 @@
       <input id="filepicker" type="file" accept="image/png, image/jpeg" />
       <button id="libraryBtn" class="act" data-tooltip="Every pattern you made, and featured ones"><i class="las la-th-large"></i><span class="label">Library</span></button>
       <span class="sep"></span>
-      <!-- the pattern's name in the library (a new one: not kept until something is drawn) -->
-      <button id="nameBtn" class="act nameBtn" data-tooltip="See it in the library"></button>
+      <!-- the pattern's name, renamed in place (a new one: kept in the library once something is drawn) -->
+      <input id="nameField" class="nameField" aria-label="Pattern name" />
       <div class="anchor">
         <button id="sizeBtn" class="act sizeBtn" data-tooltip="Size, stitch ratio and crop"></button>
         <div id="sizePane" class="pane" hidden>
@@ -159,10 +159,9 @@
               <button data-mode="knit" title="The stitches, knitted">Knitted</button>
             </div>
           </div>
-          <p id="importInto" class="into"></p>
+          <span class="spacer"></span>
           <button id="importCancelBtn">Cancel</button>
-          <button id="importReplaceBtn" title="The pattern on the canvas becomes the picture">Replace</button>
-          <button id="importDoneBtn" class="primary">Done</button>
+          <button id="importDoneBtn" class="primary" title="Add it to the library and draw on it">Import</button>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
         <div class="importBody">
@@ -249,7 +248,7 @@
       <div class="dialog library" role="dialog" aria-label="Library">
         <header class="viewBar">
           <h2>Library</h2>
-          <input id="libName" class="libName" spellcheck="false" autocomplete="off" aria-label="Name" />
+          <input id="libName" class="nameField" aria-label="Name" />
           <span id="libFacts" class="libFacts"></span>
           <span class="spacer"></span>
           <button id="libEditBtn" title="Open it on the canvas (Enter)"><i class="las la-pen"></i> Edit</button>

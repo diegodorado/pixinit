@@ -57,6 +57,8 @@ interface LinkState {
 const QUIET_HINT_MS = 15000
 const ROW_PREVIEW = 48
 const CARD_PREVIEW = 120
+/** How long a card takes to slide to its new place while dragging. */
+const SLIDE_MS = 160
 
 const keys = (ks: string[]) => `<span class="keys">${ks.map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span>`
 const kb = (bytes: number) => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`)
@@ -306,7 +308,7 @@ export function createMachinePage(o: MachinePageOptions) {
     return `<li class="memPattern" draggable="true" data-index="${i}" title="Drag to change the order">
       <canvas data-id="${esc(it.id)}" data-size="${CARD_PREVIEW}"></canvas>
       <div class="info">
-        <h3>${FIRST_NUMBER + i} <span class="name">${esc(it.name)}</span> ${knit ? `<span class="badge knit" title="Selected on the machine when it loads">to knit</span>` : ''}</h3>
+        <h3><span class="num">${FIRST_NUMBER + i}</span> <span class="name">${esc(it.name)}</span> ${knit ? `<span class="badge knit" title="Selected on the machine when it loads">to knit</span>` : ''}</h3>
         <p>${width} stitches × ${height} rows · ${colors > 2 ? `${colors} colors, double bed (${height * colors} knitted rows)` : '2 colors, single bed'}</p>
         <p class="yarns">${it.state.threads
           .slice(0, colors)
@@ -539,35 +541,70 @@ export function createMachinePage(o: MachinePageOptions) {
     }
   })
 
-  // the picked patterns' order: drag a card onto another's place
+  // the picked patterns' order: drag a card, the others slide to make room (as the yarns do)
+  /** The card being dragged (its index), and the cards' order while dragging (indexes as shown). */
   let dragFrom: number | null = null
+  let order: number[] = []
+  const cardOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.sendList [data-index]')
+  const cards = () => [...body.querySelectorAll<HTMLElement>('.sendList [data-index]')]
+  /** The cards in `order`, each numbered by where it would be, sliding there from where it was. */
+  const showOrder = () => {
+    const all = cards()
+    const before = all.map((c) => c.getBoundingClientRect())
+    for (const c of all) {
+      const at = order.indexOf(Number(c.dataset.index))
+      c.style.order = `${at}`
+      c.querySelector('.num')!.textContent = `${FIRST_NUMBER + at}`
+    }
+    all.forEach((c, i) => {
+      const after = c.getBoundingClientRect()
+      const dx = before[i].left - after.left
+      const dy = before[i].top - after.top
+      if (dx || dy)
+        c.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], {
+          duration: SLIDE_MS,
+          easing: 'ease-out',
+        })
+    })
+  }
   body.addEventListener('dragstart', (e) => {
-    const li = (e.target as HTMLElement).closest<HTMLElement>('.sendList [data-index]')
-    if (!li) return
-    dragFrom = Number(li.dataset.index)
-    li.classList.add('dragSource')
+    const c = cardOf(e)
+    if (!c) return
+    dragFrom = Number(c.dataset.index)
+    order = cards().map((_, i) => i)
     e.dataTransfer!.effectAllowed = 'move'
     e.dataTransfer!.setData('text/plain', String(dragFrom))
+    // after the drag image is taken from it
+    requestAnimationFrame(() => c.classList.add('dragSource'))
   })
   body.addEventListener('dragover', (e) => {
-    if (dragFrom === null || !(e.target as HTMLElement).closest('.sendList [data-index]')) return
+    if (dragFrom === null || !(e.target as HTMLElement).closest('.sendList')) return
     e.preventDefault()
     e.dataTransfer!.dropEffect = 'move'
+    const target = cardOf(e)
+    // a card still sliding past the pointer is not where it goes
+    if (!target || target.getAnimations().length) return
+    const over = Number(target.dataset.index)
+    if (over === dragFrom) return
+    // the dragged card takes the place of the one under the pointer, which makes room
+    const at = order.indexOf(over)
+    order = order.filter((i) => i !== dragFrom)
+    order.splice(at, 0, dragFrom)
+    showOrder()
   })
   body.addEventListener('drop', (e) => {
-    const li = (e.target as HTMLElement).closest<HTMLElement>('.sendList [data-index]')
-    if (dragFrom === null || !li || !machine) return
+    if (dragFrom === null || !machine || !(e.target as HTMLElement).closest('.sendList')) return
     e.preventDefault()
     const ids = picked(machine).map((i) => i.id)
-    const [moved] = ids.splice(dragFrom, 1)
-    ids.splice(Number(li.dataset.index), 0, moved)
-    setPicked(machine, ids)
-    dragFrom = null
-    render()
+    setPicked(
+      machine,
+      order.map((i) => ids[i]),
+    )
   })
   body.addEventListener('dragend', () => {
+    if (dragFrom === null) return
     dragFrom = null
-    body.querySelector('.dragSource')?.classList.remove('dragSource')
+    render()
   })
 
   // toggle doesn't bubble: listen on the way down

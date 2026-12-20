@@ -129,17 +129,6 @@ $rail-width: 64px
       background: #fafafa
       pointer-events: none
       z-index: 2000
-  // the pattern's name: gives way before the buttons
-  > .nameBtn
-    flex: 0 1 auto
-    min-width: 0
-    max-width: 240px
-    span
-      overflow: hidden
-      text-overflow: ellipsis
-    &.unsaved
-      opacity: 0.6
-
   // the panes' buttons
   .pane button
     height: 48px
@@ -1253,6 +1242,8 @@ $rail-width: 64px
         flex: none
   // the picked ones, in order: drag to reorder
   ul.sendList
+    display: flex
+    flex-direction: column
     li.memPattern
       cursor: grab
       &.dragSource
@@ -1556,21 +1547,6 @@ $rail-width: 64px
 // the library: the pattern knitted, filling the view; every pattern in a strip along the bottom
 .modal .dialog.library
   .viewBar
-    .libName
-      width: 22ch
-      min-width: 8ch
-      height: 32px
-      padding: 0 8px
-      box-sizing: border-box
-      border: 1px solid transparent
-      background: none
-      color: #fafafa
-      font: 17px Inconsolata
-      &:hover:not([readonly]), &:focus
-        border-color: #555
-        outline: none
-      &[readonly]
-        cursor: default
     .libFacts
       display: flex
       align-items: center
@@ -1664,3 +1640,31 @@ $rail-width: 64px
         overflow: hidden
         text-overflow: ellipsis
         white-space: nowrap
+
+// a pattern's name, renamed in place (name-field.ts): text until clicked
+input.nameField
+  flex: 0 1 auto
+  min-width: 0
+  max-width: 32ch
+  height: 32px
+  padding: 0 8px
+  box-sizing: border-box
+  border: 1px solid transparent
+  background: none
+  color: #fafafa
+  font: 16px Inconsolata
+  text-overflow: ellipsis
+  cursor: text
+  &::placeholder
+    color: #fafafa
+    opacity: 0.55
+  &:hover:not([readonly])
+    border-color: #555
+  &:focus
+    border-color: #fafafa
+    outline: none
+    text-overflow: clip
+  &[readonly]
+    cursor: default
+  &.unsaved:not(:focus)
+    opacity: 0.6

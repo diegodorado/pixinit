@@ -6,6 +6,7 @@ import { ask } from './ask.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library, LibraryItem } from './library.ts'
 import { toRgba } from './pattern.ts'
+import { nameField } from './name-field.ts'
 import { escapeHtml as esc } from './util.ts'
 
 export interface LibraryViewHost {
@@ -54,6 +55,13 @@ export function createLibraryView(host: LibraryViewHost) {
 
   const item = () => library.get(selected)
 
+  // yours can be renamed in place; a featured one can't (Duplicate makes it yours)
+  const name = nameField(nameEl, {
+    get: () => item()?.name ?? '',
+    set: (n) => selected && library.rename(selected, n),
+    editable: () => !!item() && !item()!.featured,
+  })
+
   const draw = () => {
     const it = item()
     if (!it || !image || modal.hidden) return
@@ -78,8 +86,7 @@ export function createLibraryView(host: LibraryViewHost) {
   /** The bar: name, size, yarns; the actions a featured pattern can't take, off. */
   const showInfo = () => {
     const it = item()
-    nameEl.value = it?.name ?? ''
-    nameEl.readOnly = !it || !!it.featured
+    name.refresh()
     nameEl.title = it?.featured ? 'A featured pattern: Duplicate makes it yours' : 'Rename it'
     if (!it) {
       factsEl.innerHTML = ''
@@ -171,20 +178,6 @@ export function createLibraryView(host: LibraryViewHost) {
   strip.addEventListener('dblclick', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('.thumb')
     if (b) host.edit(b.dataset.id!)
-  })
-
-  const rename = () => {
-    if (selected && !item()?.featured) library.rename(selected, nameEl.value)
-    nameEl.value = item()?.name ?? ''
-  }
-  nameEl.addEventListener('change', rename)
-  nameEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') nameEl.blur()
-    if (e.key === 'Escape') {
-      nameEl.value = item()?.name ?? ''
-      nameEl.blur()
-    }
-    e.stopPropagation()
   })
 
   editBtn.addEventListener('click', () => selected && host.edit(selected))

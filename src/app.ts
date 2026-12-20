@@ -6,7 +6,7 @@ import { Passap } from './machines/passap.ts'
 import { Brother, BROTHER_MODELS } from './machines/brother.ts'
 import type { Machine, StatusFn } from './machines/types.ts'
 import { asking } from './ask.ts'
-import { $, clamp, escapeHtml, getContext } from './util.ts'
+import { $, clamp, getContext } from './util.ts'
 import { createImportDialog } from './import-dialog.ts'
 import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
@@ -16,6 +16,7 @@ import { createYarnsPage } from './yarns-page.ts'
 import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
 import { createLibraryView } from './library-view.ts'
+import { nameField } from './name-field.ts'
 import {
   DEFAULT_THREADS,
   DEFAULT_CATALOG,
@@ -595,6 +596,17 @@ let current: string | null = localStorage.getItem('current')
 /** The name a new pattern gets when it's kept (an imported picture's file name). */
 let importName: string | null = null
 
+/** The pattern's name in the bar: renames it in the library (a new one: the name it gets when kept). */
+const patternName = nameField($<HTMLInputElement>('nameField'), {
+  get: () => library.get(current)?.name ?? importName ?? '',
+  set: (name) => {
+    if (current !== null) library.rename(current, name)
+    else importName = name
+  },
+  editable: () => true,
+  placeholder: 'New pattern',
+})
+
 const setCurrent = (id: string | null) => {
   current = id
   if (id === null) localStorage.removeItem('current')
@@ -875,10 +887,9 @@ const updateSerialBtn = () => {
 /** The name button and the size button: the pattern's name, size and stitch ratio. */
 const updatePatternInfo = () => {
   const item = library.get(current)
-  const nameBtn = $('nameBtn')
-  nameBtn.innerHTML = `<span>${escapeHtml(item?.name ?? 'New pattern')}</span>`
-  nameBtn.classList.toggle('unsaved', !item)
-  nameBtn.dataset.tooltip = item ? 'See it in the library' : 'Kept in the library once you draw'
+  patternName.refresh()
+  $('nameField').classList.toggle('unsaved', !item)
+  $('nameField').title = item ? 'Click to rename' : 'Kept in the library once you draw; click to name it'
   sizeBtn.innerHTML = `<b>${width}×${height}</b> <span class="dim">@${aspect}</span> <i class="las la-angle-down caret"></i>`
   sizeBtn.dataset.tooltip = 'Size, stitch ratio and crop'
 }
@@ -931,8 +942,8 @@ const libraryView = createLibraryView({
 /** A blank canvas, the same size and colors, kept in the library on its first stroke. */
 const newPattern = () => {
   checkpoint()
-  setCurrent(null)
   importName = null
+  setCurrent(null)
   importedImage = null
   cells = new Uint8Array(width * height)
   showPattern()
@@ -1163,7 +1174,6 @@ const importDialog = createImportDialog({
   get held() {
     return importedImage
   },
-  replacing: () => library.get(current)?.name ?? null,
   opened: () => {
     if (view !== 'import') setView('import')
     // started from the splash's photo: it stays until the import is up
@@ -1226,7 +1236,7 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   view = next
   if (prev === 'import') {
     // left for another view: the picture is kept as a new pattern (nothing is replaced unasked)
-    finishImport(true)
+    finishImport()
   }
   if (prev === 'machine') machinePage.close()
   if (prev === 'library') libraryView.close()
@@ -1249,11 +1259,11 @@ const viewClosed = (id: ViewId) => {
 }
 
 /**
- * Done: yarns taken from the picture join the catalog. As new: the canvas leaves its pattern (kept
- * as it was) and becomes a new one in the library, named after the picture.
+ * Import: the canvas leaves its pattern (kept as it was) and becomes a new one in the library,
+ * named after the picture; yarns taken from the picture join the catalog.
  */
-const finishImport = (asNew = false) => {
-  if (asNew) setCurrent(null)
+const finishImport = () => {
+  setCurrent(null)
   if (importedImage?.settings.yarns === 'picture' || importDialog.indexed) threads.slice(0, colors).forEach(addYarn)
   paletteIndex = Math.min(paletteIndex, colors - 1)
   updateColorsUI()
@@ -1448,7 +1458,6 @@ const init = () => {
     toggleExportMenu()
   })
   $('libraryBtn').addEventListener('click', () => setView('library'))
-  $('nameBtn').addEventListener('click', () => setView('library'))
   exportMenu.addEventListener('click', (e) => {
     e.stopPropagation()
     const li = (e.target as HTMLElement).closest('li')
@@ -1478,8 +1487,7 @@ const init = () => {
   })
   updateColorsUI()
   // the default: a new pattern (nothing is replaced unasked)
-  $('importDoneBtn').addEventListener('click', () => finishImport(true))
-  $('importReplaceBtn').addEventListener('click', () => finishImport())
+  $('importDoneBtn').addEventListener('click', () => finishImport())
   $('newBtn').addEventListener('click', (e) => {
     e.stopPropagation()
     if (!sizePane.isOpen) newPattern()
