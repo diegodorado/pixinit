@@ -1,11 +1,13 @@
-// The Game Boy view (experimental): a game played knitted, every pixel a stitch in the yarns of the
-// pattern on the canvas, lightest shade in the lightest yarn. The last 3 seconds are kept: pause,
-// step back through them, and keep a frame in the library as a pattern.
+// The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
+// lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
+// is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
+// pause, step back through them, and capture a frame: cropped, sized, into the library.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { hexToOklch } from './color.ts'
+import { type Crop, losslessWidth, rowsFor, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library } from './library.ts'
-import { MAX_HEIGHT, MIN_SIZE, resample, SLOTS, toRgba, type PatternState } from './pattern.ts'
+import { MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, SLOTS, toRgba, type PatternState } from './pattern.ts'
 import { clamp } from './util.ts'
 
 export interface PlayViewHost {
@@ -19,10 +21,7 @@ export interface PlayViewHost {
 const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
-const SHAPE_KEY = 'pixinit.play.shape'
-
-/** How the screen's rows become rows of stitches. */
-type Shape = 'screen' | 'rows'
+const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
 
 const KEYS: Record<string, Button> = {
   ArrowUp: 'up',
@@ -62,9 +61,15 @@ export function createPlayView(host: PlayViewHost) {
   const romBtn = modal.querySelector<HTMLButtonElement>('#playRomBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
-  const saveBtn = modal.querySelector<HTMLButtonElement>('#playSaveBtn')!
+  const captureBtn = modal.querySelector<HTMLButtonElement>('#playCaptureBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
-  const shapeBtns = modal.querySelectorAll<HTMLButtonElement>('#playShape button')
+  const cropEl = modal.querySelector<HTMLElement>('#playCrop')!
+  const capturePane = modal.querySelector<HTMLElement>('#playCapture')!
+  const capturePreview = modal.querySelector<HTMLCanvasElement>('#playCapturePreview')!
+  const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
+  const capWidth = modal.querySelector<HTMLInputElement>('#playCapWidth')!
+  const capWidthNum = modal.querySelector<HTMLInputElement>('#playCapWidthNum')!
+  const everyBtn = modal.querySelector<HTMLButtonElement>('#playCapEveryBtn')!
   const scrub = modal.querySelector<HTMLElement>('#playScrub')!
   const scrubRange = modal.querySelector<HTMLInputElement>('#playScrubRange')!
   const scrubTime = modal.querySelector<HTMLElement>('#playScrubTime')!
@@ -72,6 +77,7 @@ export function createPlayView(host: PlayViewHost) {
   const fwdBtn = modal.querySelector<HTMLButtonElement>('#playFwdBtn')!
 
   let knit: KnitRenderer | null = null
+  let captureKnit: KnitRenderer | null = null
   let audio: AudioContext | null = null
   let gb: GameBoy | null = null
   let title = ''
@@ -79,7 +85,13 @@ export function createPlayView(host: PlayViewHost) {
   let raf = 0
   let lastTime = 0
   let dirty = false
-  let shape: Shape = localStorage.getItem(SHAPE_KEY) === 'rows' ? 'rows' : 'screen'
+
+  // capturing: the crop, in pixels of the screen, and the pattern's width (its rows follow)
+  let capturing = false
+  let crop: Crop = { ...WHOLE }
+  let width = MAX_WIDTH
+  /** Where the whole frame is drawn on the stage, in CSS pixels. */
+  let frameBox = { x: 0, y: 0, w: 0, h: 0 }
 
   /** The last frames, oldest first (buffers reused once there are HISTORY of them). */
   const frames: Uint8Array[] = []
@@ -102,13 +114,25 @@ export function createPlayView(host: PlayViewHost) {
       .map((s) => s.slot)
   }
 
-  const rows = () => (shape === 'rows' ? SCREEN_H : clamp(Math.round(SCREEN_H / aspect), MIN_SIZE, MAX_HEIGHT))
+  /** `c` of a frame as `w` x `h` stitches, as an image in the yarns. */
+  const imageOf = (shades: Uint8Array, c: Crop, w: number, h: number) => {
+    const cells = sampleFrame(shades, SCREEN_W, c, w, h)
+    for (let i = 0; i < cells.length; i++) cells[i] = slotOf[cells[i]]
+    const image = new ImageData(w, h)
+    toRgba(cells, threads, image.data)
+    return { cells, image }
+  }
 
-  /** A frame of shades as stitches: slots, as many rows as the shape asks. */
-  const cellsOf = (shades: Uint8Array) => {
-    const cells = new Uint8Array(shades.length)
-    for (let i = 0; i < shades.length; i++) cells[i] = slotOf[shades[i]]
-    return resample(cells, SCREEN_W, SCREEN_H, SCREEN_W, rows())
+  /** Draw `image` (`w` x `h` stitches) knitted, fitted in `el`'s box; where it went. */
+  const drawFitted = (r: KnitRenderer, el: HTMLElement, image: ImageData, margin: number) => {
+    const W = el.clientWidth
+    const H = el.clientHeight
+    if (!W || !H) return null
+    const { width: w, height: h } = image
+    const fit = Math.min((W - 2 * margin) / w, (H - 2 * margin) / (h * aspect))
+    const box = { x: (W - w * fit) / 2, y: (H - h * aspect * fit) / 2, w: w * fit, h: h * aspect * fit }
+    r.draw(image, W, H, box)
+    return box
   }
 
   const shown = () => (frames.length ? (paused ? frames[at] : frames[frames.length - 1]) : null)
@@ -118,17 +142,134 @@ export function createPlayView(host: PlayViewHost) {
     const frame = shown()
     if (modal.hidden || !frame) return
     knit ??= new KnitRenderer(canvas)
-    const W = stage.clientWidth
-    const H = stage.clientHeight
-    if (!W || !H) return
-    const height = rows()
-    const image = new ImageData(SCREEN_W, height)
-    toRgba(cellsOf(frame), threads, image.data)
-    const fit = Math.min((W - 2 * MARGIN) / SCREEN_W, (H - 2 * MARGIN) / (height * aspect))
-    const w = SCREEN_W * fit
-    const h = height * aspect * fit
-    knit.draw(image, W, H, { x: (W - w) / 2, y: (H - h) / 2, w, h })
+    // the whole screen, every pixel
+    const { image } = imageOf(frame, WHOLE, losslessWidth(SCREEN_W, aspect), SCREEN_H)
+    frameBox = drawFitted(knit, stage, image, MARGIN) ?? frameBox
+    if (capturing) {
+      placeCrop()
+      drawCapture(frame)
+    }
   }
+
+  // ---- capturing: a crop of the frame shown, at a width, into the library ----
+
+  const lossless = () => losslessWidth(crop.w, aspect)
+  const rows = () => clamp(rowsFor(crop, width, aspect), MIN_SIZE, MAX_HEIGHT)
+
+  const placeCrop = () => {
+    const kx = frameBox.w / SCREEN_W
+    const ky = frameBox.h / SCREEN_H
+    Object.assign(cropEl.style, {
+      left: `${frameBox.x + crop.x * kx}px`,
+      top: `${frameBox.y + crop.y * ky}px`,
+      width: `${crop.w * kx}px`,
+      height: `${crop.h * ky}px`,
+    })
+  }
+
+  const drawCapture = (frame: Uint8Array) => {
+    captureKnit ??= new KnitRenderer(capturePreview)
+    drawFitted(captureKnit, capturePreview, imageOf(frame, crop, width, rows()).image, 8)
+    const full = lossless()
+    const pct = Math.round((width / full) * 100)
+    capFacts.innerHTML = `<b>${width} × ${rows()}</b> stitches · ${
+      width === full ? 'every pixel' : width < full ? `shrunk to ${pct}%` : `enlarged to ${pct}%`
+    }${full > MAX_WIDTH ? ` <span class="dim">(every pixel is ${full}, over ${MAX_WIDTH} needles)</span>` : ''}`
+    capWidth.value = capWidthNum.value = String(width)
+    everyBtn.disabled = full > MAX_WIDTH || width === full
+  }
+
+  const setWidth = (w: number) => {
+    width = clamp(Math.round(w) || MIN_SIZE, MIN_SIZE, MAX_WIDTH)
+    draw()
+  }
+
+  /** A new crop: the width that keeps every pixel, if the needles allow. */
+  const setCrop = (c: Crop) => {
+    crop = c
+    width = Math.min(MAX_WIDTH, lossless())
+    draw()
+  }
+
+  const startCapture = () => {
+    if (!frames.length) return
+    setPaused(true)
+    capturing = true
+    capturePane.hidden = cropEl.hidden = false
+    stage.classList.add('cropping')
+    width = Math.min(MAX_WIDTH, lossless())
+    showState()
+    // the stage is narrower now
+    requestAnimationFrame(draw)
+  }
+
+  const endCapture = () => {
+    if (!capturing) return
+    capturing = false
+    capturePane.hidden = cropEl.hidden = true
+    stage.classList.remove('cropping')
+    showState()
+    requestAnimationFrame(draw)
+  }
+
+  /** A point on the stage in pixels of the screen (fractions; outside the frame is clamped). */
+  const toPixel = (e: PointerEvent) => {
+    const r = stage.getBoundingClientRect()
+    return {
+      x: clamp(((e.clientX - r.left - frameBox.x) / frameBox.w) * SCREEN_W, 0, SCREEN_W),
+      y: clamp(((e.clientY - r.top - frameBox.y) / frameBox.h) * SCREEN_H, 0, SCREEN_H),
+    }
+  }
+
+  /** The crop between a fixed corner and a moving one, in whole pixels, at least MIN_SIZE. */
+  const cropBetween = (a: { x: number; y: number }, b: { x: number; y: number }): Crop => {
+    const side = (p: number, q: number, max: number) => {
+      let lo = Math.round(Math.min(p, q))
+      let hi = Math.round(Math.max(p, q))
+      if (hi - lo < MIN_SIZE) {
+        // grow toward the moving corner
+        if (q >= p) hi = Math.min(max, lo + MIN_SIZE)
+        else lo = Math.max(0, hi - MIN_SIZE)
+        if (hi - lo < MIN_SIZE) [lo, hi] = q >= p ? [hi - MIN_SIZE, hi] : [lo, lo + MIN_SIZE]
+      }
+      return [lo, hi]
+    }
+    const [x0, x1] = side(a.x, b.x, SCREEN_W)
+    const [y0, y1] = side(a.y, b.y, SCREEN_H)
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  }
+
+  stage.addEventListener('pointerdown', (e) => {
+    if (!capturing || e.button !== 0) return
+    e.preventDefault()
+    const t = e.target as HTMLElement
+    const start = toPixel(e)
+    const from = { ...crop }
+    let move: (p: { x: number; y: number }) => void
+    const corner = t.dataset.corner
+    if (corner) {
+      // pull a corner: the opposite one stays
+      const fixed = {
+        x: corner.includes('w') ? from.x + from.w : from.x,
+        y: corner.includes('n') ? from.y + from.h : from.y,
+      }
+      move = (p) => setCrop(cropBetween(fixed, p))
+    } else if (t === cropEl) {
+      move = (p) =>
+        setCrop({
+          ...from,
+          x: clamp(Math.round(from.x + p.x - start.x), 0, SCREEN_W - from.w),
+          y: clamp(Math.round(from.y + p.y - start.y), 0, SCREEN_H - from.h),
+        })
+    } else {
+      // a new box from here
+      move = (p) => setCrop(cropBetween(start, p))
+    }
+    stage.setPointerCapture(e.pointerId)
+    const onMove = (m: PointerEvent) => move(toPixel(m))
+    stage.addEventListener('pointermove', onMove)
+    stage.addEventListener('pointerup', () => stage.removeEventListener('pointermove', onMove), { once: true })
+  })
 
   const keepFrame = (shades: Uint8Array) => {
     const buf = frames.length < HISTORY ? new Uint8Array(shades.length) : frames.shift()!
@@ -144,8 +285,7 @@ export function createPlayView(host: PlayViewHost) {
     titleEl.textContent = title
     pauseBtn.disabled = !gb
     pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Pause'
-    saveBtn.disabled = !frames.length
-    shapeBtns.forEach((b) => b.classList.toggle('selected', b.dataset.shape === shape))
+    captureBtn.disabled = !frames.length || capturing
     scrub.hidden = !paused || !frames.length
     if (!scrub.hidden) {
       scrubRange.max = String(frames.length - 1)
@@ -165,6 +305,7 @@ export function createPlayView(host: PlayViewHost) {
   const setPaused = (p: boolean) => {
     if (!gb || p === paused) return
     paused = p
+    if (!paused) endCapture()
     if (paused) {
       at = frames.length - 1
       audio?.suspend()
@@ -187,16 +328,18 @@ export function createPlayView(host: PlayViewHost) {
 
   const save = () => {
     const frame = shown()
-    if (!frame) return
+    if (!frame || !capturing) return
+    const height = rows()
     const state: PatternState = {
-      width: SCREEN_W,
-      height: rows(),
+      width,
+      height,
       aspect,
-      cells: cellsOf(frame),
+      cells: imageOf(frame, crop, width, height).cells,
       threads: [...threads],
       colors: SLOTS,
     }
     const item = library.add(state, title || 'Game Boy')
+    endCapture()
     note(`Kept “${item.name}” in the library`)
   }
 
@@ -212,6 +355,8 @@ export function createPlayView(host: PlayViewHost) {
       gb = next
       title = romTitle(new Uint8Array(rom)) || file.name.replace(/\.[^.]*$/, '')
       frames.length = 0
+      endCapture()
+      crop = { ...WHOLE }
       paused = false
       releaseAll()
       audio.resume()
@@ -229,7 +374,7 @@ export function createPlayView(host: PlayViewHost) {
     if (gb && !paused) {
       const sec = lastTime ? (time - lastTime) / 1000 : 1 / FPS
       gb.run(sec)
-      if (dirty) saveBtn.disabled = false
+      if (dirty && captureBtn.disabled) showState()
     }
     lastTime = time
     if (dirty) draw()
@@ -288,7 +433,18 @@ export function createPlayView(host: PlayViewHost) {
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
+    // Escape leaves the capture, not the view
+    if (e.key === 'Escape' && capturing) {
+      e.stopPropagation()
+      endCapture()
+      return
+    }
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
+    if (capturing && e.key === 'Enter') {
+      e.preventDefault()
+      save()
+      return
+    }
     if (e.code === 'Space') {
       e.preventDefault()
       if (!e.repeat) setPaused(!paused)
@@ -296,7 +452,7 @@ export function createPlayView(host: PlayViewHost) {
     }
     if (e.code === 'KeyS') {
       e.preventDefault()
-      if (!e.repeat) save()
+      if (!e.repeat && !capturing) startCapture()
       return
     }
     if (paused && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
@@ -336,16 +492,16 @@ export function createPlayView(host: PlayViewHost) {
     load(file)
   })
   pauseBtn.addEventListener('click', () => setPaused(!paused))
-  saveBtn.addEventListener('click', save)
+  captureBtn.addEventListener('click', startCapture)
   closeBtn.addEventListener('click', () => close())
-  shapeBtns.forEach((b) =>
-    b.addEventListener('click', () => {
-      shape = b.dataset.shape === 'rows' ? 'rows' : 'screen'
-      localStorage.setItem(SHAPE_KEY, shape)
-      showState()
-      draw()
-    }),
-  )
+  capWidth.min = capWidthNum.min = String(MIN_SIZE)
+  capWidth.max = capWidthNum.max = String(MAX_WIDTH)
+  capWidth.addEventListener('input', () => setWidth(Number(capWidth.value)))
+  capWidthNum.addEventListener('change', () => setWidth(Number(capWidthNum.value)))
+  modal.querySelector('#playCapWholeBtn')!.addEventListener('click', () => setCrop({ ...WHOLE }))
+  everyBtn.addEventListener('click', () => setWidth(lossless()))
+  modal.querySelector('#playCapCancelBtn')!.addEventListener('click', endCapture)
+  modal.querySelector('#playCapAddBtn')!.addEventListener('click', save)
   scrubRange.addEventListener('input', () => stepTo(Number(scrubRange.value)))
   backBtn.addEventListener('click', () => stepTo(at - 1))
   fwdBtn.addEventListener('click', () => stepTo(at + 1))
@@ -353,7 +509,9 @@ export function createPlayView(host: PlayViewHost) {
   modal.addEventListener('mousedown', (e) => {
     if ((e.target as HTMLElement).closest('button')) e.preventDefault()
   })
-  new ResizeObserver(draw).observe(stage)
+  const resized = new ResizeObserver(draw)
+  resized.observe(stage)
+  resized.observe(capturePreview)
 
   /** Open: a game left here waits, paused. */
   const open = () => {
@@ -368,6 +526,7 @@ export function createPlayView(host: PlayViewHost) {
   const close = () => {
     if (modal.hidden) return
     setPaused(true)
+    endCapture()
     cancelAnimationFrame(raf)
     modal.hidden = true
     host.closed()
