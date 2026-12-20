@@ -90,6 +90,7 @@ const tooBig = (m: Brother, p: Pattern) =>
 export function createMachinePage(o: MachinePageOptions) {
   const body = o.modal.querySelector<HTMLElement>('#machineBody')!
   const closeBtn = o.modal.querySelector<HTMLButtonElement>('#machineCloseBtn')!
+  const machineField = o.modal.querySelector<HTMLElement>('#machineField')!
   const messageEl = o.modal.querySelector<HTMLElement>('#machineMsg')!
   const { library } = o
 
@@ -200,6 +201,8 @@ export function createMachinePage(o: MachinePageOptions) {
   const render = () => {
     const m = machine!
     body.innerHTML = connectionSection(m) + librarySection(m) + sendSection(m)
+    // the machine picker (wired once, by the app) at the top of Connection
+    body.querySelector('.pageSection h3')?.after(machineField)
     body.querySelectorAll<HTMLCanvasElement>('canvas[data-id]').forEach(drawThumb)
     const details = body.querySelector<HTMLDetailsElement>('details.discErrors')
     if (details) details.open = errorsOpen

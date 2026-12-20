@@ -375,10 +375,11 @@
         <header class="viewBar">
           <button id="machineCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2>Machine</h2>
-          <select class="machinePick" aria-label="Machine"></select>
           <!-- the machine's last message: progress, what to do next, errors -->
           <p id="machineMsg" class="machineMsg" role="status"></p>
         </header>
+        <!-- which machine: placed at the top of the Connection panel each time it is drawn -->
+        <label id="machineField" class="machineField"><span>Machine</span><select class="machinePick" aria-label="Machine"></select></label>
         <div id="machineBody"></div>
       </div>
     </div>
