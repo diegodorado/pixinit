@@ -485,13 +485,32 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   /** Shades (0 lightest) on a card's canvas, in the yarns. */
+  /**
+   * A cover as it would be played: knitted at the resolution chosen (one renderer, off the page, for
+   * them all, copied onto each card), or its pixels as they are.
+   */
   const paintCover = (c: HTMLCanvasElement, shades: Uint8Array) => {
-    const cells = new Uint8Array(shades.length)
-    for (let j = 0; j < shades.length; j++) cells[j] = slotOf[shades[j]]
-    const image = new ImageData(SCREEN_W, SCREEN_H)
-    toRgba(cells, threads, image.data)
-    c.getContext('2d')!.putImageData(image, 0, 0)
+    const ctx = c.getContext('2d')!
+    if (res === 'pixels') {
+      c.width = SCREEN_W
+      c.height = SCREEN_H
+      ctx.putImageData(imageOf(shades, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
+      return
+    }
+    const dpr = window.devicePixelRatio || 1
+    const W = Math.max(1, c.clientWidth)
+    const H = Math.max(1, c.clientHeight)
+    const { w, h } = sizeAt(WHOLE, res)
+    // the screen's shape at this resolution, fitted on the card
+    const fit = Math.min(W / w, H / (h * aspect))
+    const box = { x: (W - w * fit) / 2, y: (H - h * aspect * fit) / 2, w: w * fit, h: h * aspect * fit }
+    coverKnit ??= new KnitRenderer(document.createElement('canvas'))
+    coverKnit.draw(imageOf(shades, WHOLE, w, h).image, W, H, box, dpr)
+    c.width = coverKnit.canvas.width
+    c.height = coverKnit.canvas.height
+    ctx.drawImage(coverKnit.canvas, 0, 0)
   }
+  let coverKnit: KnitRenderer | null = null
 
   /** Your games, kept in the browser: after the card that opens one, newest first. */
   const renderYours = async () => {
@@ -744,6 +763,7 @@ export function createPlayView(host: PlayViewHost) {
     res = r
     localStorage.setItem(RES_KEY, res)
     showState()
+    if (!picker.hidden) renderPicker()
     draw()
   })
   const toggleSound = () => {
