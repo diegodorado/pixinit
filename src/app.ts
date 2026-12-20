@@ -1298,7 +1298,7 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   writeViewUrl(push)
 }
 
-/** A view closed by itself (its Done, Cancel or Escape): back to drawing. */
+/** A view closed by itself (its back button, Cancel or Escape): back to drawing. */
 const viewClosed = (id: ViewId) => {
   if (view !== id) return
   view = 'draw'

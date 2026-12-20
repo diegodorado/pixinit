@@ -30,7 +30,7 @@
     <header id="appBar" class="appBar">
       <h1 id="title"><button id="homeBtn" data-tooltip="Start page">pixinit</button></h1>
       <button id="newBtn" class="act" data-tooltip="New pattern"><i class="las la-file"></i><span class="label">New</span></button>
-      <!-- Import and Machine open full-page views; each one's Done comes back here -->
+      <!-- Import and Machine open full-page views; each one's back button (on the left) comes back here -->
       <button id="importViewBtn" class="act" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i><span class="label">Import</span></button>
       <input id="filepicker" type="file" accept="image/png, image/jpeg" />
       <button id="libraryBtn" class="act" data-tooltip="Every pattern you made"><i class="las la-th-large"></i><span class="label">Library</span></button>
@@ -208,10 +208,10 @@
     <div id="yarnsModal" class="modal view" hidden>
       <div class="dialog yarns" role="dialog" aria-labelledby="yarnsTitle">
         <header class="viewBar">
+          <button id="yarnsCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2 id="yarnsTitle">Yarns</h2>
           <span id="yarnsCount" class="count"></span>
           <span class="spacer"></span>
-          <button id="yarnsCloseBtn" class="primary">Done</button>
         </header>
         <div class="yarnsBody">
           <section class="yarnsMain">
@@ -253,6 +253,7 @@
     <div id="libraryModal" class="modal view" hidden>
       <div class="dialog library" role="dialog" aria-label="Library">
         <header class="viewBar">
+          <button id="libCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2>Library</h2>
           <input id="libName" class="nameField" aria-label="Name" />
           <span id="libFacts" class="libFacts"></span>
@@ -260,7 +261,6 @@
           <button id="libEditBtn" title="Open it on the canvas (Enter)"><i class="las la-pen"></i> Edit</button>
           <button id="libDuplicateBtn" title="A copy of your own">Duplicate</button>
           <button id="libDeleteBtn" title="Delete it (Delete)">Delete</button>
-          <button id="libCloseBtn" class="primary">Done</button>
         </header>
         <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
         <div id="libStrip" class="libStrip"></div>
@@ -271,6 +271,7 @@
     <div id="playModal" class="modal view" hidden>
       <div class="dialog play" role="dialog" aria-label="Play">
         <header class="viewBar">
+          <button id="playCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2>Play</h2>
           <button id="playGamesBtn" title="The games that come with pixinit"><i class="las la-th"></i> Games</button>
           <input id="playRomFile" type="file" accept=".gb,.gbc" hidden />
@@ -313,7 +314,6 @@
           <button id="playFullBtn" class="icon"></button>
           <!-- pausing is capturing: the timeline, the crop, the width, into the library -->
           <button id="playPauseBtn"></button>
-          <button id="playCloseBtn" class="primary">Done</button>
         </header>
         <div class="playBody">
           <div class="playStage">
@@ -368,11 +368,11 @@
     <div id="machineModal" class="modal view" hidden>
       <div class="dialog memory machine" role="dialog" aria-label="Machine">
         <header class="viewBar">
+          <button id="machineCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2>Machine</h2>
           <select class="machinePick" aria-label="Machine"></select>
           <!-- the machine's last message: progress, what to do next, errors -->
           <p id="machineMsg" class="machineMsg" role="status"></p>
-          <button id="machineCloseBtn" class="primary">Done</button>
         </header>
         <div id="machineBody"></div>
       </div>
