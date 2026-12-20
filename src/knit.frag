@@ -82,14 +82,20 @@ void main() {
   float _y = 0.4 +  sqrt(abs(sin(_st.y*PI)));
   color = vec3(0.1) + vec3( _x*_y);
 
-  // add whool fibers effect
+  // add whool fibers effect. In the stitch's own coordinates (_st), from a seed of the stitch and
+  // its color: each stitch differs, and its fibers change only when its color does (noise across
+  // the whole pattern would stay put while an animation's colors slide under it, like stains on
+  // glass)
+  float seed = hash(dot(floor(st), vec2(1.0, 157.0)) + dot(pixel.rgb, vec3(31.0, 73.0, 117.0)));
+  vec2 offset = vec2(seed, fract(seed * 13.7)) * 50.0;
   float a = step(0.5,_st.x)* PI * 0.5;
   vec2 fiberDir = rotate(vec2(0.5, 10.0),a);
-  float fiber = 0.8 + 0.6 * fbm( fiberDir*st );
+  float fiber = 0.8 + 0.6 * fbm( fiberDir*_st + offset );
   color *= vec3(fiber);
-  color *= 0.25 + 0.7* fbm( st );
-  // low frequency blotches
-  color *= 0.7 + 0.15 * fbm( st * 0.1 );
+  // the grain, also per stitch, and each stitch a little lighter or darker; 0.47 keeps the old
+  // shader's average brightness
+  color *= 0.47 * (0.8 + 0.4 * fbm( _st * 3.0 + offset.yx ));
+  color *= 0.82 + 0.36 * fract(seed * 7.3);
 
   gl_FragColor = pixel*vec4(color,1.0);
 
