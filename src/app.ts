@@ -1760,6 +1760,8 @@ const init = () => {
   canvas.addEventListener('mousemove', handleCanvasMouseMove, false)
   canvas.addEventListener('mouseenter', handleCanvasMouseEnter, false)
   canvas.addEventListener('mouseleave', handleCanvasMouseLeave, false)
+  // no browser menu on the drawing (a right click there is a slip, not a request)
+  workspace.addEventListener('contextmenu', (e) => e.preventDefault())
 
   filepicker.addEventListener('change', handleFileChange)
   serialBtn.addEventListener('click', onSerialClick)
