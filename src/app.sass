@@ -1702,38 +1702,6 @@ input.nameField
     flex: 1
     min-width: 0
     overflow: hidden
-    &.cropping
-      cursor: crosshair
-    // capturing: the part kept, the rest dimmed
-    .playCrop
-      position: absolute
-      box-sizing: border-box
-      border: 1px solid #fafafa
-      box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6)
-      cursor: move
-      &[hidden]
-        display: none
-      .handle
-        position: absolute
-        width: 12px
-        height: 12px
-        background: #fafafa
-        &[data-corner="nw"]
-          left: -6px
-          top: -6px
-          cursor: nwse-resize
-        &[data-corner="se"]
-          right: -6px
-          bottom: -6px
-          cursor: nwse-resize
-        &[data-corner="ne"]
-          right: -6px
-          top: -6px
-          cursor: nesw-resize
-        &[data-corner="sw"]
-          left: -6px
-          bottom: -6px
-          cursor: nesw-resize
     > canvas
       position: absolute
       inset: 0
@@ -2009,3 +1977,54 @@ input.nameField
     text-decoration: underline
     cursor: pointer
     height: auto
+
+// the crop, under its button: as the draw view's size pane
+.modal .dialog.play
+  #playCropBtn .dim
+    opacity: 0.6
+  #playCropBtn.open
+    background: #333
+  .cropPane
+    position: absolute
+    top: calc(100% + 8px)
+    left: 0
+    z-index: 10
+    width: 300px
+    padding: 12px
+    box-sizing: border-box
+    background: #111
+    border: 1px solid #fafafa
+    white-space: normal
+    &[hidden]
+      display: none
+    .section
+      margin: 0 0 4px
+      font-size: 14px
+      opacity: 0.7
+    .field
+      display: flex
+      align-items: center
+      gap: 8px
+      height: 40px
+      font-size: 16px
+      span
+        width: 56px
+      input[type=range]
+        flex: 1
+        min-width: 0
+        accent-color: #fafafa
+      input[type=number]
+        width: 56px
+        height: 32px
+        box-sizing: border-box
+        padding: 0 4px
+        border: 1px solid #fafafa
+        background: #111
+        color: #fafafa
+        font: 16px Inconsolata
+    .row
+      display: flex
+      justify-content: flex-end
+      margin-top: 8px
+      button
+        height: 32px

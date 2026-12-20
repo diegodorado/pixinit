@@ -1,7 +1,8 @@
 // The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
 // lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
 // is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
-// pause, step back through them, crop the frame, and add it to the library at the resolution shown.
+// crop it on sliders (the part kept, shown as large as it goes), pause, step back through them, and
+// add the frame to the library at the resolution shown.
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
@@ -93,7 +94,8 @@ export function createPlayView(host: PlayViewHost) {
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
   const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
   const addBtn = modal.querySelector<HTMLButtonElement>('#playCapAddBtn')!
-  const cropEl = modal.querySelector<HTMLElement>('#playCrop')!
+  const cropBtn = modal.querySelector<HTMLButtonElement>('#playCropBtn')!
+  const cropPane = modal.querySelector<HTMLElement>('#playCropPane')!
   const dialog = modal.querySelector<HTMLElement>('.dialog.play')!
   const fullBtn = modal.querySelector<HTMLButtonElement>('#playFullBtn')!
   const scrub = modal.querySelector<HTMLElement>('#playScrub')!
@@ -113,10 +115,8 @@ export function createPlayView(host: PlayViewHost) {
   let lastTime = 0
   let dirty = false
 
-  /** The part of the screen a capture keeps, in its pixels: kept from one pause to the next. */
+  /** The part of the screen shown and kept, in its pixels: a game's, until another starts. */
   let crop: Crop = { ...WHOLE }
-  /** Where the whole screen is drawn on the stage, in CSS pixels. */
-  let frameBox = { x: 0, y: 0, w: 0, h: 0 }
   /** The game of your own playing (kept in the browser), if one is. */
   let own: SavedRom | null = null
 
@@ -162,13 +162,30 @@ export function createPlayView(host: PlayViewHost) {
     paletteMenu.hidden = !open
     paletteBtn.classList.toggle('open', open)
     if (open) toggleKeys(false)
+    if (open) toggleCrop(false)
   }
 
   const toggleKeys = (open = keysPane.hidden) => {
     keysPane.hidden = !open
     keysBtn.classList.toggle('open', open)
     if (open) togglePaletteMenu(false)
+    if (open) toggleCrop(false)
   }
+
+  const toggleCrop = (open = cropPane.hidden) => {
+    cropPane.hidden = !open
+    cropBtn.classList.toggle('open', open)
+    if (open) {
+      togglePaletteMenu(false)
+      toggleKeys(false)
+    }
+  }
+  cropBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    toggleCrop()
+  })
+  cropPane.addEventListener('click', (e) => e.stopPropagation())
+  document.addEventListener('click', () => toggleCrop(false))
   keysBtn.addEventListener('click', (e) => {
     e.stopPropagation()
     toggleKeys()
@@ -219,61 +236,53 @@ export function createPlayView(host: PlayViewHost) {
   /** What a capture keeps: the resolution shown (the pixels as they are: every pixel). */
   const capRes = (): Res => (res === 'pixels' ? 'every' : res)
 
-  /** The screen's shape on the stage at a resolution, in stitch widths (pixels: square pixels). */
-  const shapeOf = (r: Res) => {
-    if (r === 'pixels') return { w: SCREEN_W, h: SCREEN_H }
-    const w = stitchesAcross(r)
-    return { w, h: rowsAt(WHOLE, w, r) * aspect }
-  }
-
-  /** Where the whole screen goes on the stage: fitted, in the middle. */
-  const layout = () => {
-    const W = stage.clientWidth
-    const H = stage.clientHeight
-    if (!W || !H) return null
-    const shape = shapeOf(res)
-    const fit = Math.min((W - 2 * MARGIN) / shape.w, (H - 2 * MARGIN) / shape.h)
-    frameBox = { x: (W - shape.w * fit) / 2, y: (H - shape.h * fit) / 2, w: shape.w * fit, h: shape.h * fit }
-    return { W, H }
-  }
-
   /** `c` as stitches at a resolution: across, and the rows that follow. */
   const sizeAt = (c: Crop, r: Res) => {
     const w = Math.max(1, Math.round((c.w * stitchesAcross(r)) / SCREEN_W))
     return { w, h: rowsAt(c, w, r) }
   }
 
-  /** Paused on the game: the crop is shown, and can be drawn. */
-  const cropping = () => paused && picker.hidden && frames.length > 0
+  /** The crop's shape on the stage, in stitch widths (pixels: square pixels). */
+  const shapeOf = () => {
+    if (res === 'pixels') return { w: crop.w, h: crop.h }
+    const { w, h } = sizeAt(crop, res)
+    return { w, h: h * aspect }
+  }
 
+  /** The crop, as large as the stage lets it be, in the middle: cropping is looking closer. */
   const draw = () => {
     dirty = false
     const frame = shown()
     if (modal.hidden || !frame) return
-    const placed = layout()
-    if (!placed) return
+    const W = stage.clientWidth
+    const H = stage.clientHeight
+    if (!W || !H) return
+    const shape = shapeOf()
+    const fit = Math.min((W - 2 * MARGIN) / shape.w, (H - 2 * MARGIN) / shape.h)
+    const box = { x: (W - shape.w * fit) / 2, y: (H - shape.h * fit) / 2, w: shape.w * fit, h: shape.h * fit }
     pixelsCanvas.hidden = res !== 'pixels'
     canvas.hidden = res === 'pixels'
     if (res === 'pixels') {
-      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
+      if (pixelsCanvas.width !== crop.w || pixelsCanvas.height !== crop.h) {
+        pixelsCanvas.width = crop.w
+        pixelsCanvas.height = crop.h
+      }
+      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, crop, crop.w, crop.h).image, 0, 0)
       Object.assign(pixelsCanvas.style, {
-        left: `${frameBox.x}px`,
-        top: `${frameBox.y}px`,
-        width: `${frameBox.w}px`,
-        height: `${frameBox.h}px`,
+        left: `${box.x}px`,
+        top: `${box.y}px`,
+        width: `${box.w}px`,
+        height: `${box.h}px`,
       })
     } else {
       knit ??= new KnitRenderer(canvas)
-      const { w, h } = sizeAt(WHOLE, res)
-      knit.draw(imageOf(frame, WHOLE, w, h).image, placed.W, placed.H, frameBox)
+      const { w, h } = sizeAt(crop, res)
+      knit.draw(imageOf(frame, crop, w, h).image, W, H, box)
     }
-    if (cropping()) {
-      placeCrop()
-      showCapture()
-    }
+    if (paused) showCapture()
   }
 
-  // ---- the crop: drawn on the paused frame; it is kept at the resolution shown ----
+  // ---- the crop: pixels trimmed off each side, on sliders; a capture keeps it at the resolution shown ----
 
   /** What adding would keep, and why the needles would not take it, if they would not. */
   const capture = () => {
@@ -284,7 +293,7 @@ export function createPlayView(host: PlayViewHost) {
         : h > MAX_HEIGHT
           ? `over ${MAX_HEIGHT} rows: crop shorter`
           : w < MIN_SIZE || h < MIN_SIZE
-            ? `under ${MIN_SIZE}: crop larger`
+            ? `under ${MIN_SIZE}: crop less`
             : ''
     return { w, h, why }
   }
@@ -295,82 +304,54 @@ export function createPlayView(host: PlayViewHost) {
     addBtn.disabled = !!why
   }
 
-  const placeCrop = () => {
-    const kx = frameBox.w / SCREEN_W
-    const ky = frameBox.h / SCREEN_H
-    Object.assign(cropEl.style, {
-      left: `${frameBox.x + crop.x * kx}px`,
-      top: `${frameBox.y + crop.y * ky}px`,
-      width: `${crop.w * kx}px`,
-      height: `${crop.h * ky}px`,
-    })
-  }
+  type Side = 'top' | 'left' | 'right' | 'bottom'
+  /** The pixels left at the least, across and down. */
+  const MIN_CROP = 8
 
-  const setCrop = (c: Crop) => {
-    crop = c
+  const trims = (): Record<Side, number> => ({
+    top: crop.y,
+    left: crop.x,
+    right: SCREEN_W - crop.x - crop.w,
+    bottom: SCREEN_H - crop.y - crop.h,
+  })
+
+  /** Trim `n` pixels off a side, leaving at least MIN_CROP between it and the opposite one. */
+  const setTrim = (side: Side, n: number) => {
+    const t = trims()
+    const across = side === 'left' || side === 'right'
+    const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
+    t[side] = clamp(Math.round(n) || 0, 0, (across ? SCREEN_W : SCREEN_H) - other - MIN_CROP)
+    crop = { x: t.left, y: t.top, w: SCREEN_W - t.left - t.right, h: SCREEN_H - t.top - t.bottom }
+    showCrop()
     draw()
   }
 
-  /** A point on the stage in pixels of the screen (fractions; outside the frame is clamped). */
-  const toPixel = (e: PointerEvent) => {
-    const r = stage.getBoundingClientRect()
-    return {
-      x: clamp(((e.clientX - r.left - frameBox.x) / frameBox.w) * SCREEN_W, 0, SCREEN_W),
-      y: clamp(((e.clientY - r.top - frameBox.y) / frameBox.h) * SCREEN_H, 0, SCREEN_H),
+  const isWhole = () => crop.w === SCREEN_W && crop.h === SCREEN_H
+
+  /** The crop button (what is kept, when not all) and the sliders. */
+  const showCrop = () => {
+    cropBtn.innerHTML = `<i class="las la-crop-alt"></i> Crop${
+      isWhole() ? '' : ` <span class="dim">${crop.w}×${crop.h}</span>`
+    }`
+    const t = trims()
+    for (const el of cropPane.querySelectorAll<HTMLInputElement>('input[data-side]')) {
+      const side = el.dataset.side as Side
+      const across = side === 'left' || side === 'right'
+      const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
+      el.min = '0'
+      el.max = String((across ? SCREEN_W : SCREEN_H) - other - MIN_CROP)
+      if (document.activeElement !== el || el.type === 'range') el.value = String(t[side])
     }
   }
 
-  /** The crop between a fixed corner and a moving one, in whole pixels, at least 2 a side. */
-  const cropBetween = (a: { x: number; y: number }, b: { x: number; y: number }): Crop => {
-    const side = (p: number, q: number, max: number) => {
-      let lo = Math.round(Math.min(p, q))
-      let hi = Math.round(Math.max(p, q))
-      if (hi - lo < 2) {
-        if (q >= p) hi = Math.min(max, lo + 2)
-        else lo = Math.max(0, hi - 2)
-        if (hi - lo < 2) [lo, hi] = q >= p ? [hi - 2, hi] : [lo, lo + 2]
-      }
-      return [lo, hi]
-    }
-    const [x0, x1] = side(a.x, b.x, SCREEN_W)
-    const [y0, y1] = side(a.y, b.y, SCREEN_H)
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
-  }
-
-  // drag on the frame for a new crop, drag the crop to move it, pull its corners; double click: all
-  stage.addEventListener('pointerdown', (e) => {
-    if (!cropping() || e.button !== 0) return
-    e.preventDefault()
-    const t = e.target as HTMLElement
-    const start = toPixel(e)
-    const from = { ...crop }
-    let move: (p: { x: number; y: number }) => void
-    const corner = t.dataset.corner
-    if (corner) {
-      // pull a corner: the opposite one stays
-      const fixed = {
-        x: corner.includes('w') ? from.x + from.w : from.x,
-        y: corner.includes('n') ? from.y + from.h : from.y,
-      }
-      move = (p) => setCrop(cropBetween(fixed, p))
-    } else if (t === cropEl && (from.w < SCREEN_W || from.h < SCREEN_H)) {
-      // move it (the whole screen has nowhere to go: a drag on it draws a new one)
-      move = (p) =>
-        setCrop({
-          ...from,
-          x: clamp(Math.round(from.x + p.x - start.x), 0, SCREEN_W - from.w),
-          y: clamp(Math.round(from.y + p.y - start.y), 0, SCREEN_H - from.h),
-        })
-    } else {
-      move = (p) => setCrop(cropBetween(start, p))
-    }
-    stage.setPointerCapture(e.pointerId)
-    const onMove = (m: PointerEvent) => move(toPixel(m))
-    stage.addEventListener('pointermove', onMove)
-    stage.addEventListener('pointerup', () => stage.removeEventListener('pointermove', onMove), { once: true })
+  cropPane.addEventListener('input', (e) => {
+    const el = e.target as HTMLInputElement
+    if (el.dataset.side) setTrim(el.dataset.side as Side, Number(el.value))
   })
-  stage.addEventListener('dblclick', () => {
-    if (cropping()) setCrop({ ...WHOLE })
+  modal.querySelector('#playCropWholeBtn')!.addEventListener('click', () => {
+    crop = { ...WHOLE }
+    showCrop()
+    draw()
   })
 
   const keepFrame = (shades: Uint8Array) => {
@@ -397,8 +378,6 @@ export function createPlayView(host: PlayViewHost) {
       ? 'Play on (Space)'
       : 'Pause to capture the frame: crop it, size it, add it to the library (Space)'
     pauseBtn.disabled = !gb || !picker.hidden
-    cropEl.hidden = !cropping()
-    stage.classList.toggle('cropping', cropping())
     dialog.classList.toggle('paused', paused || !picker.hidden || !gb)
     const full = document.fullscreenElement === dialog
     fullBtn.innerHTML = `<i class="las la-${full ? 'compress' : 'expand'}"></i>`
@@ -639,6 +618,7 @@ export function createPlayView(host: PlayViewHost) {
       picker.hidden = true
       frames.length = 0
       crop = { ...WHOLE }
+      showCrop()
       paused = false
       releaseAll()
       audio.resume()
@@ -722,12 +702,15 @@ export function createPlayView(host: PlayViewHost) {
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
     // Escape closes the menus, then the view
-    if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden)) {
+    if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden || !cropPane.hidden)) {
       e.stopPropagation()
       togglePaletteMenu(false)
       toggleKeys(false)
+      toggleCrop(false)
       return
     }
+    // the crop's sliders and numbers keep their keys
+    if ((e.target as HTMLElement).closest('#playCropPane')) return
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
     if (paused && picker.hidden && e.key === 'Enter') {
       e.preventDefault()
@@ -827,6 +810,7 @@ export function createPlayView(host: PlayViewHost) {
     modal.hidden = false
     readYarns()
     showPalette()
+    showCrop()
     if (!gb) showPicker(true)
     showState()
     draw()
@@ -841,6 +825,7 @@ export function createPlayView(host: PlayViewHost) {
     if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
     togglePaletteMenu(false)
     toggleKeys(false)
+    toggleCrop(false)
     cancelAnimationFrame(raf)
     modal.hidden = true
     host.closed()
