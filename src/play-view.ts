@@ -165,6 +165,7 @@ export function createPlayView(host: PlayViewHost) {
     paletteMenu.hidden = !open
     paletteBtn.classList.toggle('open', open)
     if (open) toggleKeys(false)
+    else endPreview()
   }
 
   const toggleKeys = (open = keysPane.hidden) => {
@@ -179,14 +180,30 @@ export function createPlayView(host: PlayViewHost) {
   keysPane.addEventListener('click', (e) => e.stopPropagation())
   document.addEventListener('click', () => toggleKeys(false))
 
-  const setPalette = (id: string) => {
+  /** The game and the covers in a palette (the button and the menu say the one kept). */
+  const applyPalette = (id: string) => {
     palette = paletteById(id)
-    localStorage.setItem(PALETTE_KEY, palette.id)
     readYarns()
-    showPalette()
     if (!picker.hidden) renderPicker()
     draw()
   }
+
+  const setPalette = (id: string) => {
+    applyPalette(id)
+    localStorage.setItem(PALETTE_KEY, palette.id)
+    showPalette()
+  }
+
+  // a palette under the pointer is shown a while: off the menu, or the menu closed, the one kept
+  const endPreview = () => {
+    const kept = paletteById(localStorage.getItem(PALETTE_KEY))
+    if (palette.id !== kept.id) applyPalette(kept.id)
+  }
+  paletteMenu.addEventListener('mouseover', (e) => {
+    const id = (e.target as HTMLElement).closest<HTMLElement>('li')?.dataset.id
+    if (id && id !== palette.id) applyPalette(id)
+  })
+  paletteMenu.addEventListener('mouseleave', endPreview)
 
   paletteBtn.addEventListener('click', (e) => {
     e.stopPropagation()
