@@ -5,7 +5,7 @@ import './app.sass'
 import { Passap } from './machines/passap.ts'
 import { Brother, BROTHER_MODELS } from './machines/brother.ts'
 import type { Machine, StatusFn } from './machines/types.ts'
-import { asking } from './ask.ts'
+import { ask, asking } from './ask.ts'
 import { $, clamp, getContext } from './util.ts'
 import { createImportDialog } from './import-dialog.ts'
 import { createSizePane, type Sized } from './size-pane.ts'
@@ -15,6 +15,7 @@ import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
 import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
+import { importLibrary, libraryFileName, libraryToJson } from './library-file.ts'
 import { createLibraryView } from './library-view.ts'
 import { nameField } from './name-field.ts'
 import {
@@ -864,13 +865,52 @@ const onShareClick = async () => {
 
 const toggleExportMenu = (open = exportMenu.hidden) => {
   exportMenu.hidden = !open
+  // nothing to back up yet
+  exportMenu.querySelector('[data-action=exportBackup]')!.ariaDisabled = `${!library.items.length}`
   exportBtn.classList.toggle('open', open)
+}
+
+// ---- the library backup: every pattern as one file (library-file.ts) ----
+
+const exportBackup = async () => {
+  if (!library.items.length) return
+  const url = URL.createObjectURL(new Blob([await libraryToJson(library.items)], { type: 'application/json' }))
+  downloadDataUrl(libraryFileName(), url)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const backupFile = $<HTMLInputElement>('backupFile')
+
+/** Add a backup's patterns; the library opens on the newest one added. */
+const importBackup = async () => {
+  const file = backupFile.files?.[0]
+  backupFile.value = ''
+  if (!file) return
+  try {
+    const { added, skipped } = await importLibrary(library, await file.text())
+    if (added.length) {
+      setView('library')
+      libraryView.open(added.reduce((a, b) => (b.created > a.created ? b : a)).id)
+    } else
+      await ask({
+        title: 'Nothing new',
+        text: skipped
+          ? `${skipped === 1 ? 'The pattern' : `All ${skipped} patterns`} in that backup ${skipped === 1 ? 'is' : 'are'} already in your library.`
+          : 'That backup has no patterns.',
+        ok: 'OK',
+        cancel: false,
+      })
+  } catch (e) {
+    showError(`Could not import ${file.name}: ${(e as Error).message}`)
+  }
 }
 
 const EXPORT_ACTIONS: Record<string, () => void> = {
   share: onShareClick,
   pattern: onDownloadClick,
   preview: onExportClick,
+  exportBackup,
+  importBackup: () => backupFile.click(),
 }
 
 const updateSerialBtn = () => {
@@ -1453,10 +1493,11 @@ const init = () => {
     toggleExportMenu()
   })
   $('libraryBtn').addEventListener('click', () => setView('library'))
+  backupFile.addEventListener('change', importBackup)
   exportMenu.addEventListener('click', (e) => {
     e.stopPropagation()
     const li = (e.target as HTMLElement).closest('li')
-    if (!li) return
+    if (!li || li.ariaDisabled === 'true') return
     toggleExportMenu(false)
     EXPORT_ACTIONS[li.dataset.action!]?.()
   })

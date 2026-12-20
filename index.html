@@ -87,7 +87,11 @@
           <li role="menuitem" data-action="share"><span class="short"><i class="las la-link"></i></span>Copy share link</li>
           <li role="menuitem" data-action="pattern"><span class="short"><i class="las la-save"></i></span>Download pattern (PNG)</li>
           <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
+          <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->
+          <li role="menuitem" data-action="exportBackup" class="group" title="Every pattern in your library, as one file"><span class="short"><i class="las la-download"></i></span>Export backup</li>
+          <li role="menuitem" data-action="importBackup" title="Add the patterns of a backup to your library"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
         </ul>
+        <input id="backupFile" type="file" accept=".json,application/json" hidden />
       </div>
       <button id="serialBtn" class="act primary"><i class="las la-exchange-alt"></i><span class="label">Machine</span></button>
     </header>

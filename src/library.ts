@@ -109,6 +109,22 @@ export class Library {
     return item
   }
 
+  /** Add a pattern from elsewhere (a library file) with its own name and dates, in date order. */
+  keep({ name, created, updated, state }: Pick<LibraryItem, 'name' | 'created' | 'updated' | 'state'>): LibraryItem {
+    const item: LibraryItem = {
+      id: crypto.randomUUID(),
+      name: this.uniqueName(name),
+      created,
+      updated,
+      state: copyState(state),
+    }
+    const at = this.own.findIndex((i) => i.created < created)
+    this.own.splice(at < 0 ? this.own.length : at, 0, item)
+    this.write(item)
+    this.changed()
+    return item
+  }
+
   /** Keep a new state for your pattern `id` (it's put back if it was deleted, as by an undo). */
   update(id: string, state: PatternState, name?: string): LibraryItem {
     let item = this.own.find((i) => i.id === id)

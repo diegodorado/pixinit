@@ -8,19 +8,21 @@ export interface AskOptions {
   text?: string
   /** The confirming button's label, e.g. "Delete". */
   ok: string
+  /** false: a notice, only the one button. */
+  cancel?: boolean
 }
 
 /** A prompt is open: what's under it doesn't take keys. */
 export const asking = () => document.querySelector('.modal.ask') !== null
 
-export function ask({ title, text, ok }: AskOptions): Promise<boolean> {
+export function ask({ title, text, ok, cancel = true }: AskOptions): Promise<boolean> {
   return new Promise((resolve) => {
     const modal = document.createElement('div')
     modal.className = 'modal ask'
     modal.innerHTML = `<div class="dialog" role="alertdialog" aria-labelledby="askTitle">
         <h2 id="askTitle">${esc(title)}</h2>
         ${text ? `<p class="hint">${esc(text)}</p>` : ''}
-        <div class="actions"><button data-answer="no">Cancel</button><button data-answer="yes" class="primary">${esc(ok)}</button></div>
+        <div class="actions">${cancel ? '<button data-answer="no">Cancel</button>' : ''}<button data-answer="yes" class="primary">${esc(ok)}</button></div>
       </div>`
     const before = document.activeElement as HTMLElement | null
     const done = (answer: boolean) => {

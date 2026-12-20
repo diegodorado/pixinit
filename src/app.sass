@@ -236,8 +236,15 @@ $rail-width: 64px
       cursor: pointer
       & + li
         border-top: 1px solid #333
+      // a group of its own (the library backup)
+      &.group
+        border-top: 4px solid #333
       &:hover
         background: #333
+      &[aria-disabled=true]
+        opacity: 0.4
+        cursor: default
+        background: none
       &.selected
         background: #fafafa
         color: #111
