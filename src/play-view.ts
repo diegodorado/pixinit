@@ -4,6 +4,7 @@
 // pause, step back through them, and capture a frame: cropped, sized, into the library.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
+import { PALETTES, paletteById } from './gb-palettes.ts'
 import { hexToOklch } from './color.ts'
 import { type Crop, losslessWidth, rowsFor, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
@@ -23,6 +24,7 @@ const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
 const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
+const PALETTE_KEY = 'pixinit.play.palette'
 
 const KEYS: Record<string, Button> = {
   ArrowUp: 'up',
@@ -59,6 +61,8 @@ export function createPlayView(host: PlayViewHost) {
   const picker = modal.querySelector<HTMLElement>('#playPicker')!
   const gamesEl = modal.querySelector<HTMLElement>('#playGames')!
   const gamesBtn = modal.querySelector<HTMLButtonElement>('#playGamesBtn')!
+  const paletteBtn = modal.querySelector<HTMLButtonElement>('#playPaletteBtn')!
+  const paletteMenu = modal.querySelector<HTMLElement>('#playPaletteMenu')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
   const romBtn = modal.querySelector<HTMLButtonElement>('#playRomBtn')!
@@ -108,9 +112,12 @@ export function createPlayView(host: PlayViewHost) {
   let aspect = 1.5
   let slotOf = [0, 1, 2, 3]
 
+  let palette = paletteById(localStorage.getItem(PALETTE_KEY))
+
+  /** The shades' yarns: the palette's, or the canvas pattern's (the lightest for the lightest). */
   const readYarns = () => {
     const y = host.yarns()
-    threads = [...y.threads]
+    threads = [...(palette.colors ?? y.threads)]
     aspect = y.aspect
     slotOf = threads
       .slice(0, SLOTS)
@@ -118,6 +125,43 @@ export function createPlayView(host: PlayViewHost) {
       .sort((p, q) => q.L - p.L)
       .map((s) => s.slot)
   }
+
+  const dots = (colors: string[]) => colors.map((c) => `<i class="dot" style="background:${c}"></i>`).join('')
+
+  const showPalette = () => {
+    paletteBtn.innerHTML = `<span class="dots">${dots(threads.slice(0, SLOTS))}</span> ${esc(palette.name)} <i class="las la-angle-down"></i>`
+    paletteMenu.innerHTML = PALETTES.map(
+      (p) =>
+        `<li role="menuitem" data-id="${p.id}"${p.id === palette.id ? ' class="selected"' : ''}><span class="dots">${dots(
+          p.colors ?? host.yarns().threads.slice(0, SLOTS),
+        )}</span>${esc(p.name)}</li>`,
+    ).join('')
+  }
+
+  const togglePaletteMenu = (open = paletteMenu.hidden) => {
+    paletteMenu.hidden = !open
+    paletteBtn.classList.toggle('open', open)
+  }
+
+  const setPalette = (id: string) => {
+    palette = paletteById(id)
+    localStorage.setItem(PALETTE_KEY, palette.id)
+    readYarns()
+    showPalette()
+    if (!picker.hidden) renderPicker()
+    draw()
+  }
+
+  paletteBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    togglePaletteMenu()
+  })
+  paletteMenu.addEventListener('click', (e) => {
+    const li = (e.target as HTMLElement).closest<HTMLElement>('li')
+    if (li) setPalette(li.dataset.id!)
+    togglePaletteMenu(false)
+  })
+  document.addEventListener('click', () => togglePaletteMenu(false))
 
   /** `c` of a frame as `w` x `h` stitches, as an image in the yarns. */
   const imageOf = (shades: Uint8Array, c: Crop, w: number, h: number) => {
@@ -537,7 +581,12 @@ export function createPlayView(host: PlayViewHost) {
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
-    // Escape leaves the capture, not the view
+    // Escape closes the palette menu, then leaves the capture, then the view
+    if (e.key === 'Escape' && !paletteMenu.hidden) {
+      e.stopPropagation()
+      togglePaletteMenu(false)
+      return
+    }
     if (e.key === 'Escape' && capturing) {
       e.stopPropagation()
       endCapture()
@@ -621,6 +670,7 @@ export function createPlayView(host: PlayViewHost) {
   const open = () => {
     modal.hidden = false
     readYarns()
+    showPalette()
     if (!gb) showPicker(true)
     showState()
     draw()
@@ -632,6 +682,7 @@ export function createPlayView(host: PlayViewHost) {
     if (modal.hidden) return
     setPaused(true)
     endCapture()
+    togglePaletteMenu(false)
     cancelAnimationFrame(raf)
     modal.hidden = true
     host.closed()

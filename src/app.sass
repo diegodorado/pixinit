@@ -1868,3 +1868,60 @@ input.nameField
         opacity: 0.7
         a
           color: inherit
+
+// the Game Boy's palette: a button with its 4 colors, a menu of palettes under it
+.modal .dialog.play
+  .viewBar .anchor
+    position: relative
+  .dots
+    display: inline-flex
+    gap: 2px
+    .dot
+      width: 12px
+      height: 12px
+      border: 1px solid #555
+  #playPaletteBtn
+    display: flex
+    align-items: center
+    gap: 8px
+    &.open
+      background: #333
+  .paletteMenu
+    position: absolute
+    top: calc(100% + 8px)
+    right: 0
+    z-index: 10
+    min-width: 100%
+    margin: 0
+    padding: 0
+    list-style: none
+    background: #111
+    border: 1px solid #fafafa
+    &[hidden]
+      display: none
+    li
+      display: flex
+      align-items: center
+      gap: 12px
+      height: 40px
+      padding: 0 16px 0 12px
+      white-space: nowrap
+      font-size: 15px
+      cursor: pointer
+      & + li
+        border-top: 1px solid #333
+      &:hover
+        background: #333
+      &.selected
+        background: #fafafa
+        color: #111
+
+// a long title (and the note after it) gives way to the buttons
+.modal .dialog.play .viewBar
+  .playTitle, .playNote
+    flex: 0 1 auto
+    min-width: 0
+    overflow: hidden
+    text-overflow: ellipsis
+  .playNote
+    flex-shrink: 2

@@ -278,6 +278,11 @@
           <span id="playTitle" class="playTitle"></span>
           <span id="playNote" class="playNote" role="status"></span>
           <span class="spacer"></span>
+          <!-- what the 4 shades are knitted in: your yarns, or a palette (src/gb-palettes.ts) -->
+          <div class="anchor">
+            <button id="playPaletteBtn" title="What the 4 shades are knitted in (a captured frame keeps them as its yarns)"></button>
+            <ul id="playPaletteMenu" class="paletteMenu" role="menu" hidden></ul>
+          </div>
           <button id="playPauseBtn" title="Pause and play (Space)"></button>
           <button id="playCaptureBtn" title="Pause and make the frame shown a pattern: crop it, size it (S)"><i class="las la-crop-alt"></i> Capture</button>
           <button id="playCloseBtn" class="primary">Done</button>
@@ -294,7 +299,7 @@
             </div>
             <!-- the games that come with pixinit (src/gb-games.ts), each with its credits and license -->
             <div id="playPicker" class="playPicker" hidden>
-              <p class="lead">Pick a game to play it knitted, in your yarns. Pause to step back through the last 3 seconds and capture a frame as a pattern. Or open a game of your own (.gb or .gbc), or drop it here.</p>
+              <p class="lead">Pick a game to play it knitted, in your yarns or a palette (above). Pause to step back through the last 3 seconds and capture a frame as a pattern. Or open a game of your own (.gb or .gbc), or drop it here.</p>
               <div id="playGames" class="games"></div>
               <p class="about">These are homebrew games, made by their authors and shared under their own licenses: each one links its license and its source. The ROMs come from <a href="https://hh.gbdev.io" target="_blank" rel="noopener">Homebrew Hub</a>. The Game Boy is <a href="https://github.com/binji/binjgb" target="_blank" rel="noopener">binjgb</a> by Ben Smith (<a href="gb/LICENSE-binjgb.txt" target="_blank" rel="noopener">MIT</a>).</p>
             </div>
