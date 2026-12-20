@@ -884,9 +884,18 @@ const onShareClick = async () => {
 
 const toggleExportMenu = (open = exportMenu.hidden) => {
   exportMenu.hidden = !open
-  // nothing to back up yet
-  exportMenu.querySelector('[data-action=exportBackup]')!.ariaDisabled = `${!library.items.length}`
   exportBtn.classList.toggle('open', open)
+  if (open) toggleBackupMenu(false)
+}
+
+const backupBtn = $('backupBtn')
+const backupMenu = $<HTMLUListElement>('backupMenu')
+const toggleBackupMenu = (open = backupMenu.hidden) => {
+  backupMenu.hidden = !open
+  // nothing to back up yet
+  backupMenu.querySelector('[data-action=exportBackup]')!.ariaDisabled = `${!library.items.length}`
+  backupBtn.classList.toggle('open', open)
+  if (open) toggleExportMenu(false)
 }
 
 // ---- the library backup: every pattern as one file (library-file.ts) ----
@@ -1544,6 +1553,17 @@ const init = () => {
     toggleExportMenu(false)
     EXPORT_ACTIONS[li.dataset.action!]?.()
   })
+  backupBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    toggleBackupMenu()
+  })
+  backupMenu.addEventListener('click', (e) => {
+    e.stopPropagation()
+    const li = (e.target as HTMLElement).closest('li')
+    if (!li || li.ariaDisabled === 'true') return
+    toggleBackupMenu(false)
+    EXPORT_ACTIONS[li.dataset.action!]?.()
+  })
   brushMenu.innerHTML = BRUSH_SIZES.map((n) => `<button data-size="${n}">${n}</button>`).join('')
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent)
   undoBtn.dataset.tooltip = `Undo (${mac ? '⌘Z' : 'Ctrl+Z'})`
@@ -1588,6 +1608,7 @@ const init = () => {
   document.addEventListener('click', () => {
     toggleBrushMenu(false)
     toggleExportMenu(false)
+    toggleBackupMenu(false)
     picker.clickOutside()
   })
   window.addEventListener('keydown', (e) => {
@@ -1616,6 +1637,7 @@ const init = () => {
     }
     toggleBrushMenu(false)
     toggleExportMenu(false)
+    toggleBackupMenu(false)
     // first Escape leaves the yarn editor, the next one closes the picker
     if (sizePane.isOpen) sizePane.close()
     else picker.escape()

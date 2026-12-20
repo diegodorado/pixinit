@@ -2159,7 +2159,7 @@ input.nameField
     position: absolute
     bottom: calc(100% + 8px)
     right: 0
-    left: 0
+    min-width: 100%
     margin: 0
     padding: 0
     list-style: none
@@ -2188,6 +2188,52 @@ input.nameField
         cursor: default
         background: none
       .short
+        flex: none
+        width: 40px
+        text-align: center
+        i
+          font-size: 20px
+          vertical-align: middle
+
+// home's bar: the backups menu, under its button
+.modal .dialog.library .viewBar
+  .anchor
+    position: relative
+  .caret
+    font-size: 14px
+  .act.open
+    background: #333
+  .dropdown
+    position: absolute
+    top: calc(100% + 8px)
+    left: 0
+    margin: 0
+    padding: 0
+    list-style: none
+    background: #111
+    border: 1px solid #fafafa
+    z-index: 10
+    &[hidden]
+      display: none
+    li
+      display: flex
+      align-items: center
+      gap: 10px
+      height: 44px
+      padding: 0 16px 0 0
+      white-space: nowrap
+      font-size: 15px
+      cursor: pointer
+      & + li
+        border-top: 1px solid #333
+      &:hover
+        background: #333
+      &[aria-disabled=true]
+        opacity: 0.4
+        cursor: default
+        background: none
+      .short
+        flex: none
         width: 40px
         text-align: center
         i

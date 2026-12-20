@@ -241,6 +241,15 @@
           <!-- experimental: a Game Boy game played knitted (src/play-view.ts) -->
           <button id="playBtn" class="act" title="Play a Game Boy game, knitted"><i class="las la-gamepad"></i> Play</button>
           <span class="spacer"></span>
+          <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->
+          <div class="anchor">
+            <button id="backupBtn" class="act" title="Your whole library as one file"><i class="las la-archive"></i> Backups <i class="las la-angle-down caret"></i></button>
+            <ul id="backupMenu" class="dropdown" role="menu" hidden>
+              <li role="menuitem" data-action="exportBackup" title="Every pattern in your library, as one file"><span class="short"><i class="las la-download"></i></span>Export backup</li>
+              <li role="menuitem" data-action="importBackup" title="Add the patterns of a backup to your library"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
+            </ul>
+            <input id="backupFile" type="file" accept=".json,application/json" hidden />
+          </div>
           <button id="homeYarnsBtn" class="act" title="Your yarns: add them, change their colors"><i class="las la-palette"></i> Yarns</button>
           <button id="serialBtn" class="act"><i class="las la-plug"></i> Machine</button>
         </header>
@@ -258,11 +267,7 @@
                 <li role="menuitem" data-action="share"><span class="short"><i class="las la-link"></i></span>Copy share link</li>
                 <li role="menuitem" data-action="pattern"><span class="short"><i class="las la-save"></i></span>Download pattern (PNG)</li>
                 <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
-                <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->
-                <li role="menuitem" data-action="exportBackup" class="group" title="Every pattern in your library, as one file"><span class="short"><i class="las la-download"></i></span>Export backup</li>
-                <li role="menuitem" data-action="importBackup" title="Add the patterns of a backup to your library"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
               </ul>
-              <input id="backupFile" type="file" accept=".json,application/json" hidden />
             </div>
             <button id="libDuplicateBtn" title="A copy of your own"><i class="las la-copy"></i> Duplicate</button>
             <button id="libDeleteBtn" title="Delete it (Delete)"><i class="las la-trash"></i> Delete</button>
