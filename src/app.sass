@@ -1702,11 +1702,38 @@ input.nameField
     flex: 1
     min-width: 0
     overflow: hidden
-    cursor: grab
-    &.panning
-      cursor: grabbing
-    .zoomBar[hidden]
-      display: none
+    &.cropping
+      cursor: crosshair
+    // capturing: the part kept, the rest dimmed
+    .playCrop
+      position: absolute
+      box-sizing: border-box
+      border: 1px solid #fafafa
+      box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6)
+      cursor: move
+      &[hidden]
+        display: none
+      .handle
+        position: absolute
+        width: 12px
+        height: 12px
+        background: #fafafa
+        &[data-corner="nw"]
+          left: -6px
+          top: -6px
+          cursor: nwse-resize
+        &[data-corner="se"]
+          right: -6px
+          bottom: -6px
+          cursor: nwse-resize
+        &[data-corner="ne"]
+          right: -6px
+          top: -6px
+          cursor: nesw-resize
+        &[data-corner="sw"]
+          left: -6px
+          bottom: -6px
+          cursor: nesw-resize
     > canvas
       position: absolute
       inset: 0
@@ -1960,3 +1987,25 @@ input.nameField
       margin: 0
       font-size: 13px
       opacity: 0.6
+
+// full screen: the game alone while it plays
+.modal .dialog.play.full
+  width: 100vw
+  height: 100vh
+  max-width: none
+  max-height: none
+  border: none
+  &:not(.paused) .viewBar
+    display: none
+
+// your own games, kept in the browser
+.modal .dialog.play .playPicker .game.yours
+  .link
+    padding: 0
+    border: none
+    background: none
+    color: inherit
+    font: inherit
+    text-decoration: underline
+    cursor: pointer
+    height: auto

@@ -1,11 +1,12 @@
 // The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
 // lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
 // is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
-// zoom and pan to the part wanted (what is seen is what is kept), pause, step back through them, and
-// add the frame seen to the library, at the resolution shown.
+// pause, step back through them, crop the frame, and add it to the library at the resolution shown.
+// Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
 import { PALETTES, paletteById } from './gb-palettes.ts'
+import { deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover } from './gb-roms.ts'
 import { hexToOklch } from './color.ts'
 import { type Crop, losslessWidth, rowsFor, rowsPixelForPixel, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
@@ -25,9 +26,6 @@ const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
 const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
-/** Zoom 1 is the whole screen; at 8 some 20 pixels across are left. */
-const MAX_ZOOM = 8
-const ZOOM_STEP = 1.25
 const PALETTE_KEY = 'pixinit.play.palette'
 const RES_KEY = 'pixinit.play.res'
 const SOUND_KEY = 'pixinit.play.sound'
@@ -95,8 +93,9 @@ export function createPlayView(host: PlayViewHost) {
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
   const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
   const addBtn = modal.querySelector<HTMLButtonElement>('#playCapAddBtn')!
-  const zoomBar = modal.querySelector<HTMLElement>('#playZoomBar')!
-  const zoomPct = modal.querySelector<HTMLElement>('#playZoomPct')!
+  const cropEl = modal.querySelector<HTMLElement>('#playCrop')!
+  const dialog = modal.querySelector<HTMLElement>('.dialog.play')!
+  const fullBtn = modal.querySelector<HTMLButtonElement>('#playFullBtn')!
   const scrub = modal.querySelector<HTMLElement>('#playScrub')!
   const scrubRange = modal.querySelector<HTMLInputElement>('#playScrubRange')!
   const scrubTime = modal.querySelector<HTMLElement>('#playScrubTime')!
@@ -114,13 +113,12 @@ export function createPlayView(host: PlayViewHost) {
   let lastTime = 0
   let dirty = false
 
-  // the view: zoomed about a point of the screen (in its pixels); the part seen, in whole pixels, is
-  // what a capture keeps
-  let zoom = 1
-  let center = { x: SCREEN_W / 2, y: SCREEN_H / 2 }
+  /** The part of the screen a capture keeps, in its pixels: kept from one pause to the next. */
   let crop: Crop = { ...WHOLE }
-  /** CSS pixels per pixel of the screen, across and down, as last drawn. */
-  let scale = { x: 1, y: 1 }
+  /** Where the whole screen is drawn on the stage, in CSS pixels. */
+  let frameBox = { x: 0, y: 0, w: 0, h: 0 }
+  /** The game of your own playing (kept in the browser), if one is. */
+  let own: SavedRom | null = null
 
   /** The last frames, oldest first (buffers reused once there are HISTORY of them). */
   const frames: Uint8Array[] = []
@@ -228,40 +226,25 @@ export function createPlayView(host: PlayViewHost) {
     return { w, h: rowsAt(WHOLE, w, r) * aspect }
   }
 
-  /**
-   * Where the screen goes on the stage, zoomed: the part of it seen, in whole pixels (the crop), and
-   * where that is drawn. The screen stays over the room: centered while smaller, its edges out of it
-   * while larger.
-   */
+  /** Where the whole screen goes on the stage: fitted, in the middle. */
   const layout = () => {
     const W = stage.clientWidth
     const H = stage.clientHeight
     if (!W || !H) return null
     const shape = shapeOf(res)
     const fit = Math.min((W - 2 * MARGIN) / shape.w, (H - 2 * MARGIN) / shape.h)
-    const kx = (shape.w * fit * zoom) / SCREEN_W
-    const ky = (shape.h * fit * zoom) / SCREEN_H
-    scale = { x: kx, y: ky }
-    const keep = (c: number, room: number, size: number) => {
-      const half = room / 2
-      return half >= size / 2 ? size / 2 : clamp(c, half, size - half)
-    }
-    center = { x: keep(center.x, (W - 2 * MARGIN) / kx, SCREEN_W), y: keep(center.y, (H - 2 * MARGIN) / ky, SCREEN_H) }
-    const left = W / 2 - center.x * kx
-    const top = H / 2 - center.y * ky
-    const x0 = clamp(Math.round((MARGIN - left) / kx), 0, SCREEN_W - 1)
-    const x1 = clamp(Math.round((W - MARGIN - left) / kx), x0 + 1, SCREEN_W)
-    const y0 = clamp(Math.round((MARGIN - top) / ky), 0, SCREEN_H - 1)
-    const y1 = clamp(Math.round((H - MARGIN - top) / ky), y0 + 1, SCREEN_H)
-    crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
-    return { W, H, box: { x: left + x0 * kx, y: top + y0 * ky, w: crop.w * kx, h: crop.h * ky } }
+    frameBox = { x: (W - shape.w * fit) / 2, y: (H - shape.h * fit) / 2, w: shape.w * fit, h: shape.h * fit }
+    return { W, H }
   }
 
-  /** The crop as stitches at a resolution: across, and the rows that follow. */
-  const sizeAt = (r: Res) => {
-    const w = Math.max(1, Math.round((crop.w * stitchesAcross(r)) / SCREEN_W))
-    return { w, h: rowsAt(crop, w, r) }
+  /** `c` as stitches at a resolution: across, and the rows that follow. */
+  const sizeAt = (c: Crop, r: Res) => {
+    const w = Math.max(1, Math.round((c.w * stitchesAcross(r)) / SCREEN_W))
+    return { w, h: rowsAt(c, w, r) }
   }
+
+  /** Paused on the game: the crop is shown, and can be drawn. */
+  const cropping = () => paused && picker.hidden && frames.length > 0
 
   const draw = () => {
     dirty = false
@@ -269,40 +252,39 @@ export function createPlayView(host: PlayViewHost) {
     if (modal.hidden || !frame) return
     const placed = layout()
     if (!placed) return
-    const { W, H, box } = placed
     pixelsCanvas.hidden = res !== 'pixels'
     canvas.hidden = res === 'pixels'
     if (res === 'pixels') {
-      if (pixelsCanvas.width !== crop.w || pixelsCanvas.height !== crop.h) {
-        pixelsCanvas.width = crop.w
-        pixelsCanvas.height = crop.h
-      }
-      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, crop, crop.w, crop.h).image, 0, 0)
+      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
       Object.assign(pixelsCanvas.style, {
-        left: `${box.x}px`,
-        top: `${box.y}px`,
-        width: `${box.w}px`,
-        height: `${box.h}px`,
+        left: `${frameBox.x}px`,
+        top: `${frameBox.y}px`,
+        width: `${frameBox.w}px`,
+        height: `${frameBox.h}px`,
       })
     } else {
       knit ??= new KnitRenderer(canvas)
-      const { w, h } = sizeAt(res)
-      knit.draw(imageOf(frame, crop, w, h).image, W, H, box)
+      const { w, h } = sizeAt(WHOLE, res)
+      knit.draw(imageOf(frame, WHOLE, w, h).image, placed.W, placed.H, frameBox)
     }
-    zoomPct.textContent = `${Math.round(zoom * 100)}%`
-    if (paused) showCapture()
+    if (cropping()) {
+      placeCrop()
+      showCapture()
+    }
   }
 
-  /** Paused: what adding would keep, and why the needles would not take it, if they would not. */
+  // ---- the crop: drawn on the paused frame; it is kept at the resolution shown ----
+
+  /** What adding would keep, and why the needles would not take it, if they would not. */
   const capture = () => {
-    const { w, h } = sizeAt(capRes())
+    const { w, h } = sizeAt(crop, capRes())
     const why =
       w > MAX_WIDTH
-        ? `over the ${MAX_WIDTH} needles: zoom in, or knit it coarser`
+        ? `over the ${MAX_WIDTH} needles: crop narrower, or knit it coarser`
         : h > MAX_HEIGHT
-          ? `over ${MAX_HEIGHT} rows: zoom in`
+          ? `over ${MAX_HEIGHT} rows: crop shorter`
           : w < MIN_SIZE || h < MIN_SIZE
-            ? `under ${MIN_SIZE}: zoom out`
+            ? `under ${MIN_SIZE}: crop larger`
             : ''
     return { w, h, why }
   }
@@ -313,61 +295,82 @@ export function createPlayView(host: PlayViewHost) {
     addBtn.disabled = !!why
   }
 
-  /** Zoom to `z`, the point of the stage at (`sx`, `sy`) (CSS pixels; default its middle) staying put. */
-  const zoomTo = (z: number, sx = stage.clientWidth / 2, sy = stage.clientHeight / 2) => {
-    const next = clamp(z, 1, MAX_ZOOM)
-    const dx = sx - stage.clientWidth / 2
-    const dy = sy - stage.clientHeight / 2
-    // the pixel under the point, before and after
-    const px = center.x + dx / scale.x
-    const py = center.y + dy / scale.y
-    const k = next / zoom
-    zoom = next
-    center = { x: px - dx / (scale.x * k), y: py - dy / (scale.y * k) }
+  const placeCrop = () => {
+    const kx = frameBox.w / SCREEN_W
+    const ky = frameBox.h / SCREEN_H
+    Object.assign(cropEl.style, {
+      left: `${frameBox.x + crop.x * kx}px`,
+      top: `${frameBox.y + crop.y * ky}px`,
+      width: `${crop.w * kx}px`,
+      height: `${crop.h * ky}px`,
+    })
+  }
+
+  const setCrop = (c: Crop) => {
+    crop = c
     draw()
   }
 
-  const fitView = () => {
-    zoom = 1
-    center = { x: SCREEN_W / 2, y: SCREEN_H / 2 }
-    draw()
+  /** A point on the stage in pixels of the screen (fractions; outside the frame is clamped). */
+  const toPixel = (e: PointerEvent) => {
+    const r = stage.getBoundingClientRect()
+    return {
+      x: clamp(((e.clientX - r.left - frameBox.x) / frameBox.w) * SCREEN_W, 0, SCREEN_W),
+      y: clamp(((e.clientY - r.top - frameBox.y) / frameBox.h) * SCREEN_H, 0, SCREEN_H),
+    }
   }
 
-  const onZoomBar = (e: Event) => !!(e.target as HTMLElement).closest('.zoomBar')
+  /** The crop between a fixed corner and a moving one, in whole pixels, at least 2 a side. */
+  const cropBetween = (a: { x: number; y: number }, b: { x: number; y: number }): Crop => {
+    const side = (p: number, q: number, max: number) => {
+      let lo = Math.round(Math.min(p, q))
+      let hi = Math.round(Math.max(p, q))
+      if (hi - lo < 2) {
+        if (q >= p) hi = Math.min(max, lo + 2)
+        else lo = Math.max(0, hi - 2)
+        if (hi - lo < 2) [lo, hi] = q >= p ? [hi - 2, hi] : [lo, lo + 2]
+      }
+      return [lo, hi]
+    }
+    const [x0, x1] = side(a.x, b.x, SCREEN_W)
+    const [y0, y1] = side(a.y, b.y, SCREEN_H)
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+  }
 
-  // wheel or pinch zooms at the pointer, a drag pans, a double click shows the whole screen
-  stage.addEventListener(
-    'wheel',
-    (e) => {
-      if (!picker.hidden) return
-      e.preventDefault()
-      const r = stage.getBoundingClientRect()
-      const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1)
-      zoomTo(zoom * Math.exp(-delta * 0.002), e.clientX - r.left, e.clientY - r.top)
-    },
-    { passive: false },
-  )
+  // drag on the frame for a new crop, drag the crop to move it, pull its corners; double click: all
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !picker.hidden || onZoomBar(e)) return
+    if (!cropping() || e.button !== 0) return
     e.preventDefault()
-    let last = { x: e.clientX, y: e.clientY }
+    const t = e.target as HTMLElement
+    const start = toPixel(e)
+    const from = { ...crop }
+    let move: (p: { x: number; y: number }) => void
+    const corner = t.dataset.corner
+    if (corner) {
+      // pull a corner: the opposite one stays
+      const fixed = {
+        x: corner.includes('w') ? from.x + from.w : from.x,
+        y: corner.includes('n') ? from.y + from.h : from.y,
+      }
+      move = (p) => setCrop(cropBetween(fixed, p))
+    } else if (t === cropEl && (from.w < SCREEN_W || from.h < SCREEN_H)) {
+      // move it (the whole screen has nowhere to go: a drag on it draws a new one)
+      move = (p) =>
+        setCrop({
+          ...from,
+          x: clamp(Math.round(from.x + p.x - start.x), 0, SCREEN_W - from.w),
+          y: clamp(Math.round(from.y + p.y - start.y), 0, SCREEN_H - from.h),
+        })
+    } else {
+      move = (p) => setCrop(cropBetween(start, p))
+    }
     stage.setPointerCapture(e.pointerId)
-    stage.classList.add('panning')
-    const onMove = (m: PointerEvent) => {
-      center = { x: center.x - (m.clientX - last.x) / scale.x, y: center.y - (m.clientY - last.y) / scale.y }
-      last = { x: m.clientX, y: m.clientY }
-      draw()
-    }
-    const end = () => {
-      stage.removeEventListener('pointermove', onMove)
-      stage.classList.remove('panning')
-    }
+    const onMove = (m: PointerEvent) => move(toPixel(m))
     stage.addEventListener('pointermove', onMove)
-    stage.addEventListener('pointerup', end, { once: true })
-    stage.addEventListener('pointercancel', end, { once: true })
+    stage.addEventListener('pointerup', () => stage.removeEventListener('pointermove', onMove), { once: true })
   })
-  stage.addEventListener('dblclick', (e) => {
-    if (picker.hidden && !onZoomBar(e)) fitView()
+  stage.addEventListener('dblclick', () => {
+    if (cropping()) setCrop({ ...WHOLE })
   })
 
   const keepFrame = (shades: Uint8Array) => {
@@ -394,7 +397,12 @@ export function createPlayView(host: PlayViewHost) {
       ? 'Play on (Space)'
       : 'Pause to capture the frame: crop it, size it, add it to the library (Space)'
     pauseBtn.disabled = !gb || !picker.hidden
-    zoomBar.hidden = !gb || !picker.hidden
+    cropEl.hidden = !cropping()
+    stage.classList.toggle('cropping', cropping())
+    dialog.classList.toggle('paused', paused || !picker.hidden || !gb)
+    const full = document.fullscreenElement === dialog
+    fullBtn.innerHTML = `<i class="las la-${full ? 'compress' : 'expand'}"></i>`
+    fullBtn.title = full ? 'Leave full screen (F)' : 'Full screen (F)'
     // the timeline and the capture are the game's: not over the games
     scrub.hidden = !paused || !frames.length || !picker.hidden
     if (!scrub.hidden) {
@@ -493,7 +501,7 @@ export function createPlayView(host: PlayViewHost) {
         </button>
       </div>`
     gamesEl.innerHTML += GAMES.map(
-      (g) => `<div class="game${g.id === game?.id ? ' on' : ''}">
+      (g) => `<div class="game bundled${g.id === game?.id ? ' on' : ''}">
         <button class="play" data-id="${esc(g.id)}" title="Play ${esc(g.title)}">
           <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
           <b>${esc(g.title)}</b>
@@ -503,15 +511,53 @@ export function createPlayView(host: PlayViewHost) {
         <span class="links"><a href="${licenseUrl(g)}" target="_blank" rel="noopener">${esc(g.license)}</a> · <a href="${esc(g.source)}" target="_blank" rel="noopener">Source</a></span>
       </div>`,
     ).join('')
-    gamesEl.querySelectorAll<HTMLCanvasElement>('.game:not(.own) canvas').forEach(async (c, i) => {
+    gamesEl.querySelectorAll<HTMLCanvasElement>('.game.bundled canvas').forEach(async (c, i) => {
       const shades = await coverOf(GAMES[i]).catch(() => null)
-      if (!shades) return
-      const cells = new Uint8Array(shades.length)
-      for (let j = 0; j < shades.length; j++) cells[j] = slotOf[shades[j]]
-      const image = new ImageData(SCREEN_W, SCREEN_H)
-      toRgba(cells, threads, image.data)
-      c.getContext('2d')!.putImageData(image, 0, 0)
+      if (shades) paintCover(c, shades)
     })
+    renderYours()
+  }
+
+  /** Shades (0 lightest) on a card's canvas, in the yarns. */
+  const paintCover = (c: HTMLCanvasElement, shades: Uint8Array) => {
+    const cells = new Uint8Array(shades.length)
+    for (let j = 0; j < shades.length; j++) cells[j] = slotOf[shades[j]]
+    const image = new ImageData(SCREEN_W, SCREEN_H)
+    toRgba(cells, threads, image.data)
+    c.getContext('2d')!.putImageData(image, 0, 0)
+  }
+
+  /** Your games, kept in the browser: after the card that opens one, newest first. */
+  const renderYours = async () => {
+    const roms = await listRoms().catch(() => [] as SavedRom[])
+    gamesEl.querySelectorAll('.game.yours').forEach((el) => el.remove())
+    const ownCard = gamesEl.querySelector('.game.own')
+    if (!ownCard) return
+    ownCard.insertAdjacentHTML(
+      'afterend',
+      roms
+        .map(
+          (r) => `<div class="game yours${r.id === own?.id ? ' on' : ''}" data-rom="${r.id}">
+        <button class="play" data-saved="${r.id}" title="Play ${esc(r.title)}">
+          <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
+          <b>${esc(r.title)}</b>
+          <span class="by">Yours · kept in this browser</span>
+        </button>
+        <span class="links"><button class="link" data-forget="${r.id}" title="Take it off this list">Forget</button></span>
+      </div>`,
+        )
+        .join(''),
+    )
+    for (const r of roms) {
+      const c = gamesEl.querySelector<HTMLCanvasElement>(`[data-rom="${r.id}"] canvas`)
+      if (c && r.cover) paintCover(c, r.cover)
+    }
+  }
+
+  /** The game of your own playing: its last frame becomes its cover. */
+  const keepCover = () => {
+    const frame = frames[frames.length - 1]
+    if (own && frame) setCover(own.id, frame.slice()).catch(() => {})
   }
 
   const showPicker = (on: boolean) => {
@@ -519,6 +565,7 @@ export function createPlayView(host: PlayViewHost) {
     picker.hidden = !on
     if (on) {
       setPaused(true)
+      keepCover()
       renderPicker()
     }
     showState()
@@ -527,7 +574,17 @@ export function createPlayView(host: PlayViewHost) {
 
   gamesEl.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button.play')
+    const forget = (e.target as HTMLElement).closest<HTMLElement>('[data-forget]')?.dataset.forget
+    if (forget) {
+      deleteRom(forget).then(renderYours, () => {})
+      if (own?.id === forget) own = null
+      return
+    }
     if (b?.dataset.own !== undefined) return romFile.click()
+    if (b?.dataset.saved) {
+      getRom(b.dataset.saved).then((r) => r && load(r))
+      return
+    }
     const g = b && GAMES.find((x) => x.id === b.dataset.id)
     if (g) load(g)
   })
@@ -542,8 +599,8 @@ export function createPlayView(host: PlayViewHost) {
   /** Loads asked for: when several overlap, the last one asked wins. */
   let loads = 0
 
-  /** Start a game: one of the bundled ones, or a file of your own. */
-  const load = async (from: BundledGame | File) => {
+  /** Start a game: one of the bundled ones, a file of your own, or one of yours kept. */
+  const load = async (from: BundledGame | File | SavedRom) => {
     // made on a click, so it may play
     audio ??= new AudioContext()
     const ticket = ++loads
@@ -551,24 +608,37 @@ export function createPlayView(host: PlayViewHost) {
       const read =
         from instanceof File
           ? from.arrayBuffer()
-          : fetch(romUrl(from)).then((r) => {
-              if (!r.ok) throw new Error(`${from.title} could not be loaded`)
-              return r.arrayBuffer()
-            })
+          : 'data' in from
+            ? Promise.resolve(from.data)
+            : fetch(romUrl(from)).then((r) => {
+                if (!r.ok) throw new Error(`${from.title} could not be loaded`)
+                return r.arrayBuffer()
+              })
       const [rom] = await Promise.all([read, GameBoy.ready()])
       if (ticket !== loads) return
+      keepCover()
       // in one go, nothing between: the game playing ends as the new one starts
       gb = null
       pressed.clear()
       frames.length = 0
       gb = GameBoy.start(rom, audio, keepFrame)
       gb.muted = !sound
-      game = from instanceof File ? null : from
-      title = game?.title ?? (romTitle(new Uint8Array(rom)) || (from as File).name.replace(/\.[^.]*$/, ''))
+      game = from instanceof File || 'data' in from ? null : from
+      title = from instanceof File ? romTitle(new Uint8Array(rom)) || from.name.replace(/\.[^.]*$/, '') : from.title
+      own = 'data' in from ? from : null
+      // a file of your own started: kept, to play again from the list (a game kept once)
+      if (from instanceof File) {
+        const t = title
+        saveRom(rom.slice(0), t).then(
+          (r) => {
+            if (ticket === loads) own = r
+          },
+          () => {},
+        )
+      } else if (own) saveRom(own.data, own.title).catch(() => {})
       picker.hidden = true
       frames.length = 0
-      zoom = 1
-      center = { x: SCREEN_W / 2, y: SCREEN_H / 2 }
+      crop = { ...WHOLE }
       paused = false
       releaseAll()
       audio.resume()
@@ -578,6 +648,7 @@ export function createPlayView(host: PlayViewHost) {
       // not a game: the one that was playing has ended too
       if (!gb) {
         game = null
+        own = null
         title = ''
         frames.length = 0
       }
@@ -668,10 +739,9 @@ export function createPlayView(host: PlayViewHost) {
       if (!e.repeat) setPaused(!paused)
       return
     }
-    if (picker.hidden && ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code)) {
+    if (e.code === 'KeyF') {
       e.preventDefault()
-      if (e.code === 'Digit0' || e.code === 'Numpad0') fitView()
-      else zoomTo(e.code === 'Equal' || e.code === 'NumpadAdd' ? zoom * ZOOM_STEP : zoom / ZOOM_STEP)
+      if (!e.repeat) toggleFull()
       return
     }
     if (e.code === 'KeyM') {
@@ -732,9 +802,16 @@ export function createPlayView(host: PlayViewHost) {
   pauseBtn.addEventListener('click', () => setPaused(!paused))
   closeBtn.addEventListener('click', () => close())
   addBtn.addEventListener('click', save)
-  modal.querySelector('#playZoomInBtn')!.addEventListener('click', () => zoomTo(zoom * ZOOM_STEP))
-  modal.querySelector('#playZoomOutBtn')!.addEventListener('click', () => zoomTo(zoom / ZOOM_STEP))
-  modal.querySelector('#playZoomFitBtn')!.addEventListener('click', fitView)
+  // full screen: the game alone while it plays; paused, the bar and the timeline are back
+  const toggleFull = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    else dialog.requestFullscreen().catch(() => note('Full screen is not allowed here'))
+  }
+  fullBtn.addEventListener('click', toggleFull)
+  document.addEventListener('fullscreenchange', () => {
+    dialog.classList.toggle('full', document.fullscreenElement === dialog)
+    showState()
+  })
   scrubRange.addEventListener('input', () => stepTo(Number(scrubRange.value)))
   backBtn.addEventListener('click', () => stepTo(at - 1))
   fwdBtn.addEventListener('click', () => stepTo(at + 1))
@@ -760,6 +837,8 @@ export function createPlayView(host: PlayViewHost) {
   const close = () => {
     if (modal.hidden) return
     setPaused(true)
+    keepCover()
+    if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
     togglePaletteMenu(false)
     toggleKeys(false)
     cancelAnimationFrame(raf)
