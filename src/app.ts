@@ -311,6 +311,7 @@ const importImage = (src: string, name: string, done?: () => void) => {
       detection: null,
     }
     importDialog.open(true)
+    importDialog.introduce()
     importDialog.detect()
   }
   img.onload = () => {
@@ -449,6 +450,7 @@ const openCamera = async (deviceId?: string) => {
     }
     cameraPalette = performance.now()
     importDialog.open(true)
+    importDialog.introduce()
   }
   updateCameraBar()
 }

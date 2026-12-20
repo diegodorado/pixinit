@@ -2328,3 +2328,18 @@ input.nameField
       span
         font-size: 15px
         opacity: 0.75
+
+// a new picture over its stitches, fading into them
+.modal .dialog.import .originalPreview
+  position: absolute
+  inset: 0
+  margin: auto
+  border: 1px solid #333
+  image-rendering: auto
+  pointer-events: none
+  opacity: 1
+  &.fading
+    opacity: 0
+    transition: opacity 2s ease-in-out
+  &[hidden]
+    display: none

@@ -174,6 +174,51 @@ export function createImportDialog(app: ImportHost) {
     importKnit.draw(importPattern, fit.w, fit.h)
   }
 
+  // ---- a new picture: shown as it is for a moment, then fading into the stitches ----
+
+  const originalPreview = $<HTMLCanvasElement>('originalPreview')
+  /** The picture alone, before the fade. */
+  const INTRO_HOLD_MS = 500
+  /** The fade into the stitches (its length is the CSS transition's). */
+  const INTRO_FADE_MS = 2000
+  let introTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** The picture as it is (transformed, not filtered), framed as the stitches are, over them. */
+  const paintOriginal = () => {
+    const held = app.held
+    if (!held || originalPreview.hidden) return
+    const { rgba, W, H, box } = pipelineImage(held, app, 'view')
+    const full = document.createElement('canvas')
+    full.width = W
+    full.height = H
+    const image = new ImageData(W, H)
+    image.data.set(rgba)
+    full.getContext('2d')!.putImageData(image, 0, 0)
+    originalPreview.width = box.w
+    originalPreview.height = box.h
+    getContext(originalPreview).drawImage(full, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
+    originalPreview.style.width = importPreview.style.width
+    originalPreview.style.height = importPreview.style.height
+  }
+
+  const endIntro = () => {
+    clearTimeout(introTimer)
+    originalPreview.hidden = true
+    originalPreview.classList.remove('fading')
+  }
+
+  /** A new picture came in: the knitted preview starts as the picture, and fades into stitches. */
+  const introduce = () => {
+    endIntro()
+    if (mode !== 'knit' || indexed || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    originalPreview.hidden = false
+    paintOriginal()
+    introTimer = setTimeout(() => {
+      originalPreview.classList.add('fading')
+      introTimer = setTimeout(endIntro, INTRO_FADE_MS)
+    }, INTRO_HOLD_MS)
+  }
+
   /** P held: the picture, whatever the mode, until it's let go. */
   let peeking = false
 
@@ -196,8 +241,11 @@ export function createImportDialog(app: ImportHost) {
     renderMatchRows()
     if (mode === 'knit' && !peeking) {
       paintKnitPreview()
+      // fading in: the picture over it follows (a camera frame, a resized window)
+      paintOriginal()
       return
     }
+    endIntro()
     const { rgba, W, H, box } = pipelineImage(held, app)
     if (held.pixelated) paintPreview(stepPreview, rgba, W, H)
     else {
@@ -565,6 +613,7 @@ export function createImportDialog(app: ImportHost) {
   }
 
   const closeImportDialog = () => {
+    endIntro()
     if (importModal.hidden) return
     importModal.hidden = true
     app.closed()
@@ -705,6 +754,11 @@ export function createImportDialog(app: ImportHost) {
     if (e.code === 'KeyP') setPeek(false)
   })
   window.addEventListener('blur', () => setPeek(false))
+  // the fade is a show: a click, a touch or a key ends it
+  importModal.addEventListener('pointerdown', endIntro)
+  window.addEventListener('keydown', () => {
+    if (!originalPreview.hidden) endIntro()
+  })
   // the preview fills its area: again when the window changes
   new ResizeObserver(() => {
     if (!importModal.hidden) (indexed ? paintKnitPreview : renderImportPreview)()
@@ -756,6 +810,8 @@ export function createImportDialog(app: ImportHost) {
     },
     open: openImportDialog,
     openEmpty,
+    /** A new picture: shown as it is, then fading into the stitches. */
+    introduce,
     openIndexed,
     useIndexed,
     /** Showing a picture that already is a pattern. */
