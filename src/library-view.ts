@@ -84,7 +84,9 @@ export function createLibraryView(host: LibraryViewHost) {
     draw()
   }
 
-  /** The bar: name, size, yarns. */
+  const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+  /** The side: name, what it is (size, stitch ratio, yarns, when), what can be done with it. */
   const showInfo = () => {
     const it = item()
     name.refresh()
@@ -95,12 +97,17 @@ export function createLibraryView(host: LibraryViewHost) {
       return
     }
     const { width, height, aspect, colors, threads } = it.state
-    factsEl.innerHTML = `${it.id === host.current() ? '<span class="badge canvas">on the canvas</span>' : ''}
-      <b>${width}×${height}</b> <span class="dim">@${aspect}</span>
-      ${threads
-        .slice(0, colors)
-        .map((t) => `<i class="dot" style="background:${t}" title="${t}"></i>`)
-        .join('')}`
+    factsEl.innerHTML = `${it.id === host.current() ? '<span class="badge canvas">On the canvas</span>' : ''}
+      <dl>
+        <dt>Size</dt><dd>${width} × ${height} stitches</dd>
+        <dt>Stitch ratio</dt><dd>${aspect}</dd>
+        <dt>Yarns</dt><dd class="yarns">${threads
+          .slice(0, colors)
+          .map((t) => `<span><i class="dot" style="background:${t}"></i>${t}</span>`)
+          .join('')}</dd>
+        <dt>Made</dt><dd>${when(it.created)}</dd>
+        ${it.updated !== it.created ? `<dt>Changed</dt><dd>${when(it.updated)}</dd>` : ''}
+      </dl>`
   }
 
   // ---- the strip: a thumbnail per pattern, newest first ----

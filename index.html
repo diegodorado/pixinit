@@ -249,20 +249,25 @@
       </div>
     </div>
 
-    <!-- the library: a pattern knitted, large; every pattern in a strip below (src/library-view.ts) -->
+    <!-- the library: a pattern knitted, large, its details and actions on the right; every pattern in a strip below (src/library-view.ts) -->
     <div id="libraryModal" class="modal view" hidden>
       <div class="dialog library" role="dialog" aria-label="Library">
         <header class="viewBar">
           <button id="libCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2>Library</h2>
-          <input id="libName" class="nameField" aria-label="Name" />
-          <span id="libFacts" class="libFacts"></span>
-          <span class="spacer"></span>
-          <button id="libEditBtn" title="Open it on the canvas (Enter)"><i class="las la-pen"></i> Edit</button>
-          <button id="libDuplicateBtn" title="A copy of your own">Duplicate</button>
-          <button id="libDeleteBtn" title="Delete it (Delete)">Delete</button>
         </header>
-        <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
+        <div class="libBody">
+          <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
+          <!-- the pattern: its name, what it is, what can be done with it -->
+          <aside class="libSide">
+            <input id="libName" class="nameField" aria-label="Name" />
+            <div id="libFacts" class="libFacts"></div>
+            <span class="spacer"></span>
+            <button id="libEditBtn" class="primary" title="Open it on the canvas (Enter)"><i class="las la-pen"></i> Edit</button>
+            <button id="libDuplicateBtn" title="A copy of your own"><i class="las la-copy"></i> Duplicate</button>
+            <button id="libDeleteBtn" title="Delete it (Delete)"><i class="las la-trash"></i> Delete</button>
+          </aside>
+        </div>
         <div id="libStrip" class="libStrip"></div>
       </div>
     </div>
