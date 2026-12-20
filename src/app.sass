@@ -2268,3 +2268,25 @@ input.nameField
     color: #fafafa
     border: 1px solid #fafafa
     font: inherit
+  #cameraTimerBtn.on
+    background: #fafafa
+    color: #111
+
+// the camera live: only the knitted preview, as large as it goes; the settings come with the still
+.modal .dialog.import.live
+  .importBody > .controls, #importDoneBtn
+    display: none
+.modal .dialog.import .preview
+  position: relative
+.modal .dialog.import .cameraCount
+  position: absolute
+  inset: 0
+  display: flex
+  align-items: center
+  justify-content: center
+  font-size: 160px
+  color: #fafafa
+  text-shadow: 0 0 24px #000
+  pointer-events: none
+  &[hidden]
+    display: none

@@ -351,13 +351,33 @@ const cameraBar = $('cameraBar')
 const cameraSnapBtn = $<HTMLButtonElement>('cameraSnapBtn')
 const cameraMirrorBtn = $<HTMLButtonElement>('cameraMirrorBtn')
 const cameraPick = $<HTMLSelectElement>('cameraPick')
+const cameraTimerBtn = $<HTMLButtonElement>('cameraTimerBtn')
+const cameraCount = $('cameraCount')
+const CAMERA_TIMER_KEY = 'pixinit.camera.timer'
+/** Snap waits this long when the timer is on. */
+const CAMERA_TIMER_S = 3
+let cameraTimer = localStorage.getItem(CAMERA_TIMER_KEY) === '1'
+/** The countdown going on, if any. */
+let countdown: ReturnType<typeof setInterval> | undefined
+
+const stopCountdown = () => {
+  clearInterval(countdown)
+  countdown = undefined
+  cameraCount.hidden = true
+}
 
 const updateCameraBar = () => {
   cameraBar.hidden = !camera.isOn
   $('importTitle').textContent = camera.isOn ? 'Camera' : 'Import'
-  cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Live'
-  cameraSnapBtn.title = camera.live ? 'Keep this frame (Space)' : 'Back to the live camera (Space)'
+  importDialog.el.querySelector('.dialog')!.classList.toggle('live', camera.isOn && camera.live)
+  cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Retake'
+  cameraSnapBtn.querySelector('i')!.className = `las ${camera.live ? 'la-camera' : 'la-redo-alt'}`
+  cameraSnapBtn.title = camera.live
+    ? `Keep this frame${cameraTimer ? ` in ${CAMERA_TIMER_S} seconds` : ''}, then adjust it (Space)`
+    : 'Back to the live camera (Space)'
   cameraSnapBtn.classList.toggle('primary', camera.live)
+  cameraTimerBtn.hidden = !camera.live
+  cameraTimerBtn.classList.toggle('on', cameraTimer)
   cameraMirrorBtn.classList.toggle('on', camera.mirror)
   cameraPick.hidden = camera.devices.length < 2
   cameraPick.innerHTML = camera.devices
@@ -368,6 +388,7 @@ const updateCameraBar = () => {
 
 /** Snapped: the frame is kept, and worked on as a photo (with the person found, if Background needs it). */
 const setCameraLive = (live: boolean) => {
+  stopCountdown()
   if (!camera.isOn || live === camera.live) return
   camera.live = live
   if (!live) {
@@ -375,6 +396,20 @@ const setCameraLive = (live: boolean) => {
     importDialog.detect()
   }
   updateCameraBar()
+}
+
+/** Snap, or Retake; with the timer, Snap counts down first (pressed again, it stops counting). */
+const cameraSnap = () => {
+  if (!camera.live || !cameraTimer) return setCameraLive(!camera.live)
+  if (countdown !== undefined) return stopCountdown()
+  let left = CAMERA_TIMER_S
+  cameraCount.textContent = `${left}`
+  cameraCount.hidden = false
+  countdown = setInterval(() => {
+    left--
+    if (left > 0) cameraCount.textContent = `${left}`
+    else setCameraLive(false)
+  }, 1000)
 }
 
 const openCamera = async (deviceId?: string) => {
@@ -1338,6 +1373,7 @@ const importDialog = createImportDialog({
   },
   closed: () => {
     // done or cancelled: the camera goes off (the frame it left is the picture)
+    stopCountdown()
     camera.stop()
     updateCameraBar()
     viewClosed('import')
@@ -1773,7 +1809,13 @@ const init = () => {
   // always a new picture: pick it, then its import view
   importViewBtn.addEventListener('click', () => filepicker.click())
   $('cameraBtn').addEventListener('click', () => openCamera())
-  cameraSnapBtn.addEventListener('click', () => setCameraLive(!camera.live))
+  cameraSnapBtn.addEventListener('click', cameraSnap)
+  cameraTimerBtn.addEventListener('click', () => {
+    cameraTimer = !cameraTimer
+    localStorage.setItem(CAMERA_TIMER_KEY, cameraTimer ? '1' : '0')
+    if (!cameraTimer) stopCountdown()
+    updateCameraBar()
+  })
   cameraMirrorBtn.addEventListener('click', () => {
     camera.mirror = !camera.mirror
     updateCameraBar()
@@ -1818,7 +1860,7 @@ const init = () => {
         !(e.target instanceof HTMLSelectElement)
       ) {
         e.preventDefault()
-        setCameraLive(!camera.live)
+        cameraSnap()
         return
       }
       // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo
