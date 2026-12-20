@@ -10,7 +10,8 @@ import { $, clamp, getContext } from './util.ts'
 import { createImportDialog } from './import-dialog.ts'
 import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
-import { type Held, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
+import { type Held, imageChanged, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
+import { createCamera } from './camera.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
 import { createSplash } from './splash.ts'
@@ -325,6 +326,88 @@ const importImage = (src: string, name: string, done?: () => void) => {
   }
   img.onerror = () => showError(`Could not load ${name}`)
   img.src = src
+}
+
+// ---- the camera as the picture: live in the importer until snapped (camera.ts) ----
+
+/** While live, a new palette (and yarns) this often: at every frame they would flicker. */
+const CAMERA_REPALETTE_MS = 1000
+let cameraPalette = 0
+
+const camera = createCamera(() => {
+  const held = importedImage
+  if (!held || held.image !== camera.canvas) return
+  imageChanged(camera.canvas)
+  // the person found was in another frame
+  held.detection = null
+  held.detectionNote = undefined
+  const now = performance.now()
+  const repalette = !camera.live || now - cameraPalette > CAMERA_REPALETTE_MS
+  if (repalette) cameraPalette = now
+  importDialog.pictureChanged(repalette)
+})
+
+const cameraBar = $('cameraBar')
+const cameraSnapBtn = $<HTMLButtonElement>('cameraSnapBtn')
+const cameraMirrorBtn = $<HTMLButtonElement>('cameraMirrorBtn')
+const cameraPick = $<HTMLSelectElement>('cameraPick')
+
+const updateCameraBar = () => {
+  cameraBar.hidden = !camera.isOn
+  $('importTitle').textContent = camera.isOn ? 'Camera' : 'Import'
+  cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Live'
+  cameraSnapBtn.title = camera.live ? 'Keep this frame (Space)' : 'Back to the live camera (Space)'
+  cameraSnapBtn.classList.toggle('primary', camera.live)
+  cameraMirrorBtn.classList.toggle('on', camera.mirror)
+  cameraPick.hidden = camera.devices.length < 2
+  cameraPick.innerHTML = camera.devices
+    .map((d, i) => `<option value="${d.deviceId}">${d.label || `Camera ${i + 1}`}</option>`)
+    .join('')
+  if (camera.deviceId) cameraPick.value = camera.deviceId
+}
+
+/** Snapped: the frame is kept, and worked on as a photo (with the person found, if Background needs it). */
+const setCameraLive = (live: boolean) => {
+  if (!camera.isOn || live === camera.live) return
+  camera.live = live
+  if (!live) {
+    importDialog.pictureChanged(true)
+    importDialog.detect()
+  }
+  updateCameraBar()
+}
+
+const openCamera = async (deviceId?: string) => {
+  try {
+    await camera.start(deviceId)
+  } catch (e) {
+    const err = e as DOMException
+    showError(
+      err.name === 'NotAllowedError'
+        ? 'The camera was not allowed: allow it in the browser to use it here'
+        : err.name === 'NotFoundError'
+          ? 'No camera was found'
+          : `Camera: ${err.message}`,
+    )
+    return
+  }
+  // another camera: the same import, a new picture
+  if (!deviceId || importedImage?.image !== camera.canvas) {
+    checkpoint()
+    importName = 'Camera'
+    importedImage = {
+      image: camera.canvas,
+      colors: [],
+      crop: { ...NO_CROP },
+      view: { ...NO_VIEW },
+      pixelated: false,
+      settings: loadSettings(false),
+      detection: null,
+    }
+    cameraPalette = performance.now()
+    importDialog.open(true)
+  }
+  updateCameraBar()
 }
 
 const handleFileChange = () => {
@@ -1253,7 +1336,12 @@ const importDialog = createImportDialog({
       leaveSplash()
     }
   },
-  closed: () => viewClosed('import'),
+  closed: () => {
+    // done or cancelled: the camera goes off (the frame it left is the picture)
+    camera.stop()
+    updateCameraBar()
+    viewClosed('import')
+  },
   showPattern: () => showPattern(),
   setColors: (n) => setColors(n),
   addYarn: (c) => addYarn(c),
@@ -1682,6 +1770,13 @@ const init = () => {
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
   // always a new picture: pick it, then its import view
   importViewBtn.addEventListener('click', () => filepicker.click())
+  $('cameraBtn').addEventListener('click', () => openCamera())
+  cameraSnapBtn.addEventListener('click', () => setCameraLive(!camera.live))
+  cameraMirrorBtn.addEventListener('click', () => {
+    camera.mirror = !camera.mirror
+    updateCameraBar()
+  })
+  cameraPick.addEventListener('change', () => openCamera(cameraPick.value))
   // an image dropped on the import view (or on the drawing) is imported
   for (const target of [importDialog.el, document.body]) {
     target.addEventListener('dragover', (e) => {
@@ -1712,6 +1807,18 @@ const init = () => {
       if (e.target instanceof HTMLInputElement) return
       // the game has the keys
       if (view === 'play') return
+      // the camera: Space snaps (and goes live again)
+      if (
+        view === 'import' &&
+        camera.isOn &&
+        e.code === 'Space' &&
+        !asking() &&
+        !(e.target instanceof HTMLSelectElement)
+      ) {
+        e.preventDefault()
+        setCameraLive(!camera.live)
+        return
+      }
       // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) {
         e.preventDefault()

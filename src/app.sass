@@ -2239,3 +2239,28 @@ input.nameField
         i
           font-size: 20px
           vertical-align: middle
+
+// the camera's controls, by the import view's title
+.modal .dialog.import .cameraBar
+  display: flex
+  align-items: center
+  gap: 8px
+  margin-left: 8px
+  &[hidden]
+    display: none
+  button
+    display: flex
+    align-items: center
+    gap: 6px
+    i
+      font-size: 18px
+  #cameraMirrorBtn.on
+    background: #fafafa
+    color: #111
+  select
+    height: 36px
+    max-width: 220px
+    background: #111
+    color: #fafafa
+    border: 1px solid #fafafa
+    font: inherit

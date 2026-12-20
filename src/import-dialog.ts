@@ -751,6 +751,11 @@ export function createImportDialog(app: ImportHost) {
     close: closeImportDialog,
     /** Redraw from the held picture; a new palette (and yarns) if `repalette`. */
     rerun: rerunPipeline,
+    /** The held picture changed (a camera frame): redraw; a new palette (and its yarns shown) if `repalette`. */
+    pictureChanged(repalette: boolean) {
+      rerunPipeline(repalette)
+      if (repalette && !importModal.hidden) updateStitchControls()
+    },
     /** Find the person if Background needs it. */
     detect: ensureDetection,
     updateStitchControls,

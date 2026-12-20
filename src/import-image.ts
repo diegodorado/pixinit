@@ -137,6 +137,12 @@ const pipelineCaches = new WeakMap<
   { key: string; raw: Uint8ClampedArray; mask: Float32Array | null; steps: StepCache }
 >()
 
+/** The image's pixels changed (a camera frame): the next run draws it again. */
+export const imageChanged = (image: HTMLImageElement | HTMLCanvasElement) => {
+  const cached = pipelineCaches.get(image)
+  if (cached) cached.key = ''
+}
+
 /**
  * The pipeline's image after `stopAfter` (or all image steps), and the box in it that becomes the
  * w x h pattern. A photo is worked at its own proportions (WORK_LONG_SIDE), the same for any
