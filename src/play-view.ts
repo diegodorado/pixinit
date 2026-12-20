@@ -1,8 +1,8 @@
 // The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
 // lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
 // is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
-// crop it on sliders (the part kept, shown as large as it goes), pause, step back through them, and
-// add the frame to the library at the resolution shown.
+// pause, step back through them, crop on sliders (the part kept, shown as large as it goes; playing
+// shows it all), and add the frame to the library at the resolution shown.
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
@@ -226,32 +226,36 @@ export function createPlayView(host: PlayViewHost) {
     return { w, h: rowsAt(c, w, r) }
   }
 
-  /** The crop's shape on the stage, in stitch widths (pixels: square pixels). */
-  const shapeOf = () => {
-    if (res === 'pixels') return { w: crop.w, h: crop.h }
-    const { w, h } = sizeAt(crop, res)
+  /** What the stage shows: paused on a game, the crop (kept for the next pause); playing, all of it. */
+  const shownCrop = () => (paused && picker.hidden ? crop : WHOLE)
+
+  /** `c`'s shape on the stage, in stitch widths (pixels: square pixels). */
+  const shapeOf = (c: Crop) => {
+    if (res === 'pixels') return { w: c.w, h: c.h }
+    const { w, h } = sizeAt(c, res)
     return { w, h: h * aspect }
   }
 
-  /** The crop, as large as the stage lets it be, in the middle: cropping is looking closer. */
+  /** The part shown, as large as the stage lets it be, in the middle: cropping is looking closer. */
   const draw = () => {
     dirty = false
     const frame = shown()
     if (modal.hidden || !frame) return
+    const c = shownCrop()
     const W = stage.clientWidth
     const H = stage.clientHeight
     if (!W || !H) return
-    const shape = shapeOf()
+    const shape = shapeOf(c)
     const fit = Math.min((W - 2 * MARGIN) / shape.w, (H - 2 * MARGIN) / shape.h)
     const box = { x: (W - shape.w * fit) / 2, y: (H - shape.h * fit) / 2, w: shape.w * fit, h: shape.h * fit }
     pixelsCanvas.hidden = res !== 'pixels'
     canvas.hidden = res === 'pixels'
     if (res === 'pixels') {
-      if (pixelsCanvas.width !== crop.w || pixelsCanvas.height !== crop.h) {
-        pixelsCanvas.width = crop.w
-        pixelsCanvas.height = crop.h
+      if (pixelsCanvas.width !== c.w || pixelsCanvas.height !== c.h) {
+        pixelsCanvas.width = c.w
+        pixelsCanvas.height = c.h
       }
-      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, crop, crop.w, crop.h).image, 0, 0)
+      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, c, c.w, c.h).image, 0, 0)
       Object.assign(pixelsCanvas.style, {
         left: `${box.x}px`,
         top: `${box.y}px`,
@@ -260,8 +264,8 @@ export function createPlayView(host: PlayViewHost) {
       })
     } else {
       knit ??= new KnitRenderer(canvas)
-      const { w, h } = sizeAt(crop, res)
-      knit.draw(imageOf(frame, crop, w, h).image, W, H, box)
+      const { w, h } = sizeAt(c, res)
+      knit.draw(imageOf(frame, c, w, h).image, W, H, box)
     }
     if (paused) showCapture()
   }

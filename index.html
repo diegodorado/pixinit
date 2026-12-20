@@ -269,9 +269,9 @@
 
     <!-- experimental: a Game Boy game played knitted; pause, step back, keep a frame (src/play-view.ts) -->
     <div id="playModal" class="modal view" hidden>
-      <div class="dialog play" role="dialog" aria-label="Game Boy">
+      <div class="dialog play" role="dialog" aria-label="Play">
         <header class="viewBar">
-          <h2>Game Boy</h2>
+          <h2>Play</h2>
           <button id="playGamesBtn" title="The games that come with pixinit"><i class="las la-th"></i> Games</button>
           <input id="playRomFile" type="file" accept=".gb,.gbc" hidden />
           <span id="playTitle" class="playTitle"></span>
@@ -326,7 +326,7 @@
             </div>
           </div>
           <!-- paused on a game: the crop (pixels off each side; the part kept is shown as large as it
-               goes, playing too), what would be kept at the resolution shown, and Add -->
+               goes, while paused: playing shows it all), what would be kept at the resolution shown, and Add -->
           <aside id="playCapture" class="playCapture" hidden>
             <h3>Capture</h3>
             <div class="section">Crop: <span id="playCropSize"></span></div>
