@@ -49,6 +49,10 @@ $rail-width: 64px
     &:hover
       border-color: #fafafa
       background: none
+    // at the window's edge: its tooltip starts at the button instead of centered under it
+    &[data-tooltip]:hover::before
+      left: 0
+      transform: none
   .sep
     flex: none
     width: 1px
