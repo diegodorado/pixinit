@@ -5,11 +5,17 @@
 Pixel pattern editor with a knitted preview (GLSL shader) that sends patterns to knitting
 machines over Web Serial (Chrome only).
 
+Every pattern you draw or import is kept in a library in the browser (IndexedDB, `src/library.ts`),
+with no machine numbers: just the pattern, its yarns and its stitch ratio. A few featured patterns
+come with the app (`src/featured.ts`). The Machine view picks from the library what to send.
+
 Supported machines, picked in the Machine view:
 
 - **Passap E6000**: the pattern is streamed at 1200 baud.
 - **Brother KH-930 / 940 / 950i / 965i / 970**: the app emulates the FB-100 floppy drive at
-  9600 baud, and the machine loads the pattern with its own "load from disk" command. See
+  9600 baud, and the machine loads the patterns with its own "load from disk" command: the ones
+  picked, numbered 901, 902, … in that order, with one of them selected to knit. Saving the
+  machine's memory back (552) is for the command line: `yarn brother:pull`. See
   [src/machines/brother/PROTOCOL.md](src/machines/brother/PROTOCOL.md), and for what the machine's
   manuals say about its memory, the floppy commands and knitting: [docs/brother-manuals.md](docs/brother-manuals.md).
 
@@ -26,7 +32,7 @@ yarn build
 
 ### Import pipeline (photo → stitches)
 
-Every import (file, photo, gallery) opens a dialog with the pipeline in `src/pipeline.ts`. It has
+Every import (a file or a photo) opens a dialog with the pipeline in `src/pipeline.ts`. It has
 two stages, both always in view, each with its own preview:
 
 1. **Image.** Zoom, pan and rotate come first, always on, for this picture only (dragging and

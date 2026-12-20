@@ -60,11 +60,8 @@ export interface ImportHost {
   readonly catalog: string[]
   /** The picture being imported. */
   readonly held: Held | null
-  /**
-   * Where the picture goes: a machine memory (its model, the number a new pattern gets, and the
-   * pattern on the canvas it can replace instead), or null for a machine without one.
-   */
-  memory(): { model: string; next: number | null; replacing: number | null } | null
+  /** The library pattern on the canvas, which Replace puts the picture in (null: a new one, nothing to replace). */
+  replacing(): string | null
   /** The dialog opened (the app shows its view) or closed by itself (back to drawing). */
   opened(): void
   closed(): void
@@ -564,23 +561,14 @@ export function createImportDialog(app: ImportHost) {
     app.closed()
   }
 
-  /** For a Brother pattern on the canvas, Done replaces it, or the picture is added as a new one. */
-  /** The action row: what Done does (a new pattern in the memory, by default), and Replace when it can. */
+  /** The action row: Done adds the picture to the library as a new pattern; Replace puts it in the one on the canvas. */
   const updateImportDone = () => {
-    const mem = app.memory()
-    const n = mem?.replacing ?? null
-    $('importInto').textContent = mem
-      ? `Adds a new pattern to the ${mem.model} memory${n === null ? '' : `, or replaces ${n}, the one on the canvas`}.`
-      : ''
-    $('importDoneBtn').textContent = mem
-      ? mem.next === null
-        ? 'Add as new pattern'
-        : `Add as ${mem.next}`
-      : indexed
-        ? 'Use as is'
-        : 'Done'
-    $('importReplaceBtn').textContent = `Replace ${n}`
-    $('importReplaceBtn').hidden = n === null
+    const name = app.replacing()
+    $('importInto').textContent = name === null ? '' : `Adds a new pattern to the library, or replaces “${name}”.`
+    $('importDoneBtn').textContent = 'Add to library'
+    $('importReplaceBtn').textContent = 'Replace'
+    $('importReplaceBtn').title = name === null ? '' : `“${name}”, on the canvas, becomes the picture`
+    $('importReplaceBtn').hidden = name === null
   }
 
   let rerunFrame = 0

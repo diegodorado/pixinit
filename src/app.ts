@@ -1,13 +1,12 @@
 import { KnitRenderer } from './knit-render.ts'
-import { type GalleryImage, loadGallery } from './gallery.ts'
 import { NO_VIEW } from './pipeline.ts'
 import { History } from './history.ts'
 import './app.sass'
 import { Passap } from './machines/passap.ts'
 import { Brother, BROTHER_MODELS } from './machines/brother.ts'
-import type { KnitPattern, Machine, StatusFn } from './machines/types.ts'
+import type { Machine, StatusFn } from './machines/types.ts'
 import { asking } from './ask.ts'
-import { $, clamp, getContext } from './util.ts'
+import { $, clamp, escapeHtml, getContext } from './util.ts'
 import { createImportDialog } from './import-dialog.ts'
 import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
@@ -15,8 +14,8 @@ import { type Held, loadSettings, pipelineCells, readIndexed } from './import-im
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
 import { createSplash } from './splash.ts'
-import { FIRST_NUMBER, patternsIn } from './machines/brother/compose.ts'
-import { CanvasLink, working } from './machines/brother/draft.ts'
+import { Library } from './library.ts'
+import { createLibraryView } from './library-view.ts'
 import {
   DEFAULT_THREADS,
   DEFAULT_CATALOG,
@@ -289,10 +288,10 @@ const showPattern = () => {
 
 /**
  * Load an image and make it the pattern: a picture that already is one is shown as it is (with a
- * way to the importer), any other goes through the importer. `direct` (the gallery): no view, the
- * result goes straight on the canvas as a new pattern.
+ * way to the importer), any other goes through the importer. Done adds it to the library as `name`
+ * (without its extension), or Replace puts it in the pattern on the canvas.
  */
-const importImage = (src: string, name: string, done?: () => void, pixelated = false, direct = false) => {
+const importImage = (src: string, name: string, done?: () => void) => {
   const img = new Image()
   // an image from another origin needs CORS for its pixels to be read
   img.crossOrigin = 'anonymous'
@@ -307,24 +306,19 @@ const importImage = (src: string, name: string, done?: () => void, pixelated = f
       settings: loadSettings(pixelated),
       detection: null,
     }
-    if (direct) importDialog.rerun(true)
-    else importDialog.open(true)
+    importDialog.open(true)
     importDialog.detect()
   }
   img.onload = () => {
     checkpoint()
-    // the canvas's number is kept until Done says whether the picture replaces it or is a new one
+    // the canvas's pattern is kept until Done says whether the picture replaces it or is a new one
     importedImage = null
+    importName = name.replace(/\.[^.]+$/, '') || null
     done?.()
     // already a pattern (pixel art in a few colors): as it is, or to the importer as pixel art
     const ix = readIndexed(img)
-    if (direct) {
-      if (typeof ix === 'string') process(pixelated)
-      else importDialog.useIndexed(ix)
-      finishImport(true, false)
-    } else if (typeof ix === 'string') {
-      process(pixelated)
-    } else importDialog.openIndexed(ix, () => process(true))
+    if (typeof ix === 'string') process(false)
+    else importDialog.openIndexed(ix, () => process(true))
   }
   img.onerror = () => showError(`Could not load ${name}`)
   img.src = src
@@ -339,40 +333,6 @@ const handleFileChange = () => {
   filepicker.value = ''
 }
 
-// --- sample gallery (Pixel Atlas, see gallery.ts)
-
-const galleryBtn = $('galleryBtn')
-const galleryPane = $('galleryPane')
-let galleryImages: GalleryImage[] = []
-
-const toggleGallery = async (open = galleryPane.hidden) => {
-  galleryPane.hidden = !open
-  galleryBtn.classList.toggle('open', open)
-  if (!open) return
-  if (galleryImages.length) return
-  galleryPane.innerHTML = '<div class="message">Loading images…</div>'
-  try {
-    galleryImages = await loadGallery()
-    galleryPane.innerHTML = galleryImages
-      .map(
-        (g, i) =>
-          `<img src="${g.thumbnail}" data-index="${i}" alt="" title="${g.title.replace(/"/g, '&quot;')}" loading="lazy" />`,
-      )
-      .join('')
-  } catch (e) {
-    galleryPane.innerHTML = `<div class="message">Could not load the gallery: ${(e as Error).message}</div>`
-  }
-}
-
-const pickGalleryImage = (g: GalleryImage) => {
-  toggleGallery(false)
-  importImage(g.thumbnail, g.title, undefined, g.pixelated, true)
-}
-
-// --- zoom and pan: the pattern's scale over its fitted size (1 is fitted), and how far its
-// center is from the workspace's center, in CSS pixels
-
-/** Space kept around the fitted pattern in the workspace, in CSS pixels. */
 const CANVAS_MARGIN = 24
 /** Zoomed all the way out: three quarters of the fitted size. */
 const ZOOM_MIN = 0.75
@@ -541,8 +501,8 @@ interface Snapshot {
   threads: string[]
   colors: number
   held: Held | null
-  /** The memory pattern number the canvas was (Brother), so undo puts it back as that one. */
-  editing: number | null
+  /** The library pattern the canvas was, so undo puts it back in that one. */
+  item: string | null
 }
 
 const undoHistory = new History<Snapshot>()
@@ -569,7 +529,7 @@ const snapshot = (): Snapshot => ({
   threads: [...threads],
   colors,
   held: copyHeld(importedImage),
-  editing: link.number,
+  item: current,
 })
 
 /** Remember the current state as an undo step, before a change. */
@@ -583,7 +543,7 @@ const restore = (s: Snapshot) => {
   cells = s.cells.slice()
   threads = [...s.threads]
   importedImage = copyHeld(s.held)
-  link.set(s.editing)
+  setCurrent(s.item)
   paletteIndex = Math.min(paletteIndex, colors - 1)
   if (previewThreads) previewThreads = null
   showSize()
@@ -620,44 +580,56 @@ const saveState = () => {
   clearTimeout(saveId)
   saveId = setTimeout(() => {
     saveStateNow()
-    syncDraft()
+    keepInLibrary()
   }, 500)
 }
 
-// ---- Brother: the canvas is one numbered pattern of the memory draft (see machines/brother/draft.ts) ----
+// ---- the library (library.ts): the canvas is always one of your patterns, kept as you draw ----
 
-/** Which pattern of the memory draft the canvas is. */
-const link = new CanvasLink()
+const library = new Library()
+// renamed or deleted in the library view: the bar follows
+library.listen(() => updatePatternInfo())
 
-/** A change to the canvas: into the draft (not while importing: Done decides). */
-const syncDraft = () => {
-  if (!(machine instanceof Brother) || importDialog.isOpen) return
-  // a blank canvas not in the memory yet (New): it joins on the first stroke that draws something
-  if (link.number === null && cells.every((c) => c === 0)) return
-  link.sync(machine, getPattern())
-  machinePage.synced(machine, link.error)
-  markMachine()
+/** The library pattern on the canvas; null: a new one, kept once something is drawn. */
+let current: string | null = localStorage.getItem('current')
+/** The name a new pattern gets when it's kept (an imported picture's file name). */
+let importName: string | null = null
+
+const setCurrent = (id: string | null) => {
+  current = id
+  if (id === null) localStorage.removeItem('current')
+  else localStorage.setItem('current', id)
+  updatePatternInfo()
 }
 
-/** The Machine button warns while the canvas doesn't fit in the memory (the machine view says why). */
-const markMachine = () => {
-  serialBtn.classList.toggle('warn', link.error !== null)
-  serialBtn.dataset.tooltip = link.error
-    ? `Doesn't fit in the machine's memory: ${link.error}`
-    : `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
+const patternState = (): PatternState => ({ width, height, aspect, cells, threads, colors })
+
+/** The canvas into the library (not while importing: Done decides where it goes). */
+const keepInLibrary = () => {
+  if (importDialog.isOpen) return
+  if (current === null) {
+    // a blank new canvas isn't kept: it joins on the first stroke that draws something
+    if (cells.every((c) => c === 0)) return
+    setCurrent(library.add(patternState(), importName ?? undefined).id)
+    importName = null
+  } else library.update(current, patternState())
+  updatePatternInfo()
 }
 
-/** Which memory pattern the canvas is, by its stitches (on load, a machine change, a pull). */
-const bindCanvas = () => {
-  link.bind(machine instanceof Brother ? machine : null, getPattern())
-  machinePage.refresh()
+/** Open a library pattern on the canvas (a featured one as a copy of your own), one undo step. */
+const openFromLibrary = (id: string) => {
+  let item = library.get(id)
+  if (item?.featured) item = library.duplicate(id)
+  if (!item) return
+  if (item.id !== current) {
+    checkpoint()
+    restore({ ...item.state, held: null, item: item.id })
+  }
+  setView('draw')
 }
 
 /** Built for Cloudflare: Share makes a short link (worker/index.ts); elsewhere the link is the pattern. */
 const SHORT_LINKS = import.meta.env.VITE_SHORT_LINKS === '1'
-
-/** The pattern, kept here between visits (on Cloudflare not in the address). */
-const PATTERN_KEY = 'pattern'
 
 /** Set once the splash was left, for this tab: a reload goes straight back to the pattern. */
 const STARTED_KEY = 'started'
@@ -672,11 +644,10 @@ let sharedText: string | null = null
 /** The plain page, keeping the view (?view=…). */
 const plainUrl = () => `${import.meta.env.BASE_URL}${location.search}`
 
-/** Keep the pattern: in the address (the link is the pattern), or on Cloudflare in localStorage. */
+/** The pattern in the address (the link is the pattern; on Cloudflare only while it's a short link's). */
 const saveStateNow = async () => {
   clearTimeout(saveId)
   const hash = await encodeState({ width, height, aspect, cells, threads, colors })
-  localStorage.setItem(PATTERN_KEY, hash)
   if (!SHORT_LINKS) window.history.replaceState(null, '', `#${hash}`)
   else {
     if (sharedText !== null && hash !== sharedText) {
@@ -703,17 +674,6 @@ const linkedPattern = (): { text: string; from: 'hash' | 'short' } | null => {
   return null
 }
 
-/** The pattern kept from the last visit, if any (and readable). */
-const keptPattern = async (): Promise<PatternState | null> => {
-  const kept = localStorage.getItem(PATTERN_KEY)
-  if (!kept) return null
-  try {
-    return await decodeState(kept)
-  } catch {
-    return null
-  }
-}
-
 /** Put a pattern on the canvas, with a fresh undo history. */
 const applyState = (state: PatternState) => {
   undoHistory.clear()
@@ -727,26 +687,45 @@ const applyState = (state: PatternState) => {
   updateSelectedColor()
 }
 
-/** Open the pattern a link brings; whether there was one. */
+/**
+ * Open the pattern a link brings; whether there was one. One of yours (the address keeps the
+ * canvas's pattern, so a reload brings it back) opens as itself; any other joins the library.
+ */
 const tryLoadState = async () => {
   const linked = linkedPattern()
   if (!linked) return false
   try {
     const state = await decodeState(linked.text)
+    const text = await encodeState(state)
     // a short link stays in the address until the pattern changes; a long one leaves it on Cloudflare
-    if (linked.from === 'short') sharedText = await encodeState(state)
+    if (linked.from === 'short') sharedText = text
     if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(null, '', plainUrl())
+    const own = library.get(current)
+    const mine =
+      own && !own.featured && (await encodeState(own.state)) === text
+        ? own
+        : (
+            await Promise.all(
+              library.items
+                .filter((i) => !i.featured)
+                .map(async (i) => ((await encodeState(i.state)) === text ? i : null)),
+            )
+          ).find((i) => i !== null)
     applyState(state)
+    if (mine) setCurrent(mine.id)
+    else if (state.cells.some((c) => c !== 0)) setCurrent(library.add(state, 'Shared pattern').id)
+    else setCurrent(null)
   } catch (e) {
     showError(`Could not load the shared pattern: ${(e as Error).message}`)
   }
   return true
 }
 
-/** The pattern from last time back on the canvas. */
-const loadKept = async () => {
-  const kept = await keptPattern()
-  if (kept) applyState(kept)
+/** The pattern on the canvas last time back on it (or a new one, if it's gone). */
+const loadKept = () => {
+  const item = library.get(current)
+  if (item && !item.featured) applyState(item.state)
+  else setCurrent(null)
 }
 
 // --- the splash (splash.ts): the first thing a visit shows, once per tab
@@ -764,16 +743,28 @@ const splash = createSplash({
   draw: leaveSplash,
   // the splash stays until the import view opens (cancelling the picker comes back to it)
   photo: () => filepicker.click(),
+  library: () => {
+    leaveSplash()
+    setView('library')
+  },
+  libraryPicture: () => {
+    const newest = library.items.find((i) => !i.featured)
+    if (!newest) return null
+    const image = new ImageData(newest.state.width, newest.state.height)
+    toRgba(newest.state.cells, newest.state.threads, image.data)
+    return { image, aspect: newest.state.aspect }
+  },
 })
 
 /** On load: a link's pattern, else the last one; the first time in this tab, the splash over it. */
 const start = async () => {
+  await library.load()
   if (await tryLoadState()) leaveSplash()
   else {
-    await loadKept()
+    loadKept()
     if (!sessionStorage.getItem(STARTED_KEY) && view === 'draw') splash.show()
   }
-  bindCanvas()
+  updatePatternInfo()
 }
 
 const downloadDataUrl = (filename: string, url: string) => {
@@ -875,23 +866,19 @@ const EXPORT_ACTIONS: Record<string, () => void> = {
   preview: onExportClick,
 }
 
-const getPattern = (): KnitPattern => ({
-  width,
-  height,
-  indexes: cells.slice(),
-  colors,
-  threads: threads.slice(0, colors),
-  aspect,
-})
-
 const updateSerialBtn = () => {
-  markMachine()
+  serialBtn.dataset.tooltip = `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
   machinePage.refresh()
   updateViewButtons()
 }
 
-/** The size button: size and stitch ratio. */
+/** The name button and the size button: the pattern's name, size and stitch ratio. */
 const updatePatternInfo = () => {
+  const item = library.get(current)
+  const nameBtn = $('nameBtn')
+  nameBtn.innerHTML = `<span>${escapeHtml(item?.name ?? 'New pattern')}</span>`
+  nameBtn.classList.toggle('unsaved', !item)
+  nameBtn.dataset.tooltip = item ? 'See it in the library' : 'Kept in the library once you draw'
   sizeBtn.innerHTML = `<b>${width}×${height}</b> <span class="dim">@${aspect}</span> <i class="las la-angle-down caret"></i>`
   sizeBtn.dataset.tooltip = 'Size, stitch ratio and crop'
 }
@@ -909,29 +896,19 @@ const connectMachine = async (m: Machine) => {
   return true
 }
 
-const brothers = machines.filter((m): m is Brother => m instanceof Brother)
-
 // the machine page: connection, what is in the machine, what goes to it
 const machinePage = createMachinePage({
   modal: $('machineModal'),
   machines,
-  getPattern,
+  library,
+  current: () => current,
   connect: connectMachine,
-  editing: () => link.number,
-  setEditing(n) {
-    link.set(n)
-  },
   flush() {
     if (saveId === undefined) return
     clearTimeout(saveId)
     saveId = undefined
     saveStateNow()
-    syncDraft()
-  },
-  openInEditor(p, _label, number, stay = false) {
-    checkpoint()
-    restore({ ...p, held: null, editing: number })
-    if (!stay) setView('draw')
+    keepInLibrary()
   },
   changed: updateSerialBtn,
   closed: () => viewClosed('machine'),
@@ -939,10 +916,23 @@ const machinePage = createMachinePage({
 
 const onSerialClick = () => setView('machine')
 
-/** A blank canvas, the same size and colors, as the memory's next number on its first stroke. */
+// the library view: every pattern, one knitted large; Edit puts it on the canvas
+const libraryView = createLibraryView({
+  library,
+  current: () => current,
+  edit: (id) => openFromLibrary(id),
+  // the pattern on the canvas was deleted: the canvas stays, as a new one (kept again if drawn on)
+  deleted: (id) => {
+    if (id === current) setCurrent(null)
+  },
+  closed: () => viewClosed('library'),
+})
+
+/** A blank canvas, the same size and colors, kept in the library on its first stroke. */
 const newPattern = () => {
   checkpoint()
-  link.set(null)
+  setCurrent(null)
+  importName = null
   importedImage = null
   cells = new Uint8Array(width * height)
   showPattern()
@@ -975,7 +965,6 @@ const changeMachine = async (id: string) => {
   machine = findMachine(id) ?? machines[0]
   localStorage.setItem('machine', machine.id)
   updateMachineUI()
-  bindCanvas()
   updateSerialBtn()
   // on the machine page: it shows the new machine
   if (view === 'machine') machinePage.open(machine)
@@ -1174,18 +1163,7 @@ const importDialog = createImportDialog({
   get held() {
     return importedImage
   },
-  memory: () => {
-    if (!(machine instanceof Brother)) return null
-    // numbers run 901, 902, … with no gaps: a new one is the next after them
-    let next: number | null = null
-    try {
-      const w = working(machine)
-      next = FIRST_NUMBER + (w ? patternsIn(machine.model, w.data).length : 0)
-    } catch {
-      // a memory with problems: no number to promise
-    }
-    return { model: machine.model, next, replacing: link.number }
-  },
+  replacing: () => library.get(current)?.name ?? null,
   opened: () => {
     if (view !== 'import') setView('import')
     // started from the splash's photo: it stays until the import is up
@@ -1205,8 +1183,8 @@ const importDialog = createImportDialog({
 
 // ---- views: drawing, and full-page views over it, opened from the right toolbar ----
 
-type ViewId = 'draw' | 'import' | 'machine' | 'yarns'
-const VIEWS: ViewId[] = ['draw', 'import', 'machine', 'yarns']
+type ViewId = 'draw' | 'import' | 'library' | 'machine' | 'yarns'
+const VIEWS: ViewId[] = ['draw', 'import', 'library', 'machine', 'yarns']
 let view: ViewId = 'draw'
 
 const viewFromUrl = (): ViewId => {
@@ -1219,6 +1197,7 @@ const viewFromUrl = (): ViewId => {
 /** The toolbar button of the open view lit; the machine's two views share the plug. */
 const updateViewButtons = () => {
   importViewBtn.classList.toggle('open', view === 'import')
+  $('libraryBtn').classList.toggle('open', view === 'library')
   serialBtn.classList.toggle('open', view === 'machine')
   $('yarnsBtn').classList.toggle('open', view === 'yarns')
   document.body.dataset.view = view
@@ -1250,10 +1229,12 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
     finishImport(true)
   }
   if (prev === 'machine') machinePage.close()
+  if (prev === 'library') libraryView.close()
   if (prev === 'yarns') yarnsPage.close()
   closeThreadPicker()
   if (next === 'import' && !importDialog.isOpen) importDialog.open(false)
   if (next === 'machine') machinePage.open(machine)
+  if (next === 'library') libraryView.open()
   if (next === 'yarns') yarnsPage.open(yarn)
   updateViewButtons()
   writeViewUrl(push)
@@ -1268,13 +1249,12 @@ const viewClosed = (id: ViewId) => {
 }
 
 /**
- * Done: yarns taken from the picture join the catalog (unless not `keepYarns`: the gallery's). As
- * new: the canvas leaves its pattern (kept as it was) and becomes the next number.
+ * Done: yarns taken from the picture join the catalog. As new: the canvas leaves its pattern (kept
+ * as it was) and becomes a new one in the library, named after the picture.
  */
-const finishImport = (asNew = false, keepYarns = true) => {
-  if (asNew) link.set(null)
-  if (keepYarns && (importedImage?.settings.yarns === 'picture' || importDialog.indexed))
-    threads.slice(0, colors).forEach(addYarn)
+const finishImport = (asNew = false) => {
+  if (asNew) setCurrent(null)
+  if (importedImage?.settings.yarns === 'picture' || importDialog.indexed) threads.slice(0, colors).forEach(addYarn)
   paletteIndex = Math.min(paletteIndex, colors - 1)
   updateColorsUI()
   importDialog.close()
@@ -1465,19 +1445,10 @@ const init = () => {
   updateMachineUI()
   exportBtn.addEventListener('click', (e) => {
     e.stopPropagation()
-    toggleGallery(false)
     toggleExportMenu()
   })
-  galleryBtn.addEventListener('click', (e) => {
-    e.stopPropagation()
-    toggleExportMenu(false)
-    toggleGallery()
-  })
-  galleryPane.addEventListener('click', (e) => {
-    e.stopPropagation()
-    const index = (e.target as HTMLElement).dataset.index
-    if (index !== undefined) pickGalleryImage(galleryImages[Number(index)])
-  })
+  $('libraryBtn').addEventListener('click', () => setView('library'))
+  $('nameBtn').addEventListener('click', () => setView('library'))
   exportMenu.addEventListener('click', (e) => {
     e.stopPropagation()
     const li = (e.target as HTMLElement).closest('li')
@@ -1526,7 +1497,6 @@ const init = () => {
     })
 
   document.addEventListener('click', () => {
-    toggleGallery(false)
     toggleBrushMenu(false)
     toggleExportMenu(false)
     picker.clickOutside()
@@ -1543,6 +1513,10 @@ const init = () => {
       machinePage.close()
       return
     }
+    if (libraryView.isOpen) {
+      libraryView.close()
+      return
+    }
     if (yarnsPage.isOpen) {
       yarnsPage.close()
       return
@@ -1551,7 +1525,6 @@ const init = () => {
       cancelImport()
       return
     }
-    toggleGallery(false)
     toggleBrushMenu(false)
     toggleExportMenu(false)
     // first Escape leaves the yarn editor, the next one closes the picker
@@ -1656,14 +1629,6 @@ const init = () => {
   )
 
   start()
-  // pulled: the canvas is the same pattern if the machine has it, else its first one
-  for (const b of brothers) {
-    b.listen((e) => {
-      if (e.type !== 'pulled' || b !== machine) return
-      bindCanvas()
-      if (link.number === null) machinePage.showFirst(b)
-    })
-  }
   // a reload keeps the view (not the import: its picture isn't kept)
   setView(viewFromUrl(), false)
   writeViewUrl(false)

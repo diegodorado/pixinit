@@ -1,13 +1,13 @@
-// Several patterns in one memory image (one track): add, replace, delete, select. Every change
-// rebuilds the track from its decoded patterns; the machine's working state starts clean (see
-// rebuild). The numbers run 901, 902, … with no gaps: a deleted pattern's followers move down.
-
-/** The first number the machine gives your own patterns. */
-export const FIRST_NUMBER = 901
+// A memory image (one track) of several patterns, numbered 901, 902, … in order, built fresh for
+// each load from the patterns chosen to send; and which of them is selected to knit.
 import { inspectMemory } from './inspect.ts'
 import { encodeRows, patternBytes, type Pattern } from './pattern.ts'
 import { Track, trackSize, VARIATIONS, type Model } from './track.ts'
-import { carriesYarns, reservedBytes, YARN_ENTRY_MAX } from './yarns.ts'
+
+/** The first number the machine gives your own patterns. */
+export const FIRST_NUMBER = 901
+/** Patterns of yours a memory holds at most. */
+export const MAX_PATTERNS = 98
 
 export interface MemoryPattern extends Pattern {
   number: number
@@ -46,9 +46,6 @@ export function rebuild(
     if (p.height > 999) throw new Error(`Pattern ${p.number}: ${p.height} rows, the machine takes 999`)
     t.addPattern(encodeRows(p, 0, p.height), p.height, p.width, p.number)
   }
-  // the yarn note's place stays clear (yarns.ts)
-  const over = reservedBytes(model, patterns.length) - (t.size - t.availableOffset())
-  if (over > 0) throw new Error(`Doesn't fit: ${over} bytes more than the memory has free`)
   const old = new Track(model, base)
   const was = selectedNumber(model, base)
   const selected = was !== null && renumbered ? (renumbered.get(was) ?? null) : was
@@ -59,55 +56,31 @@ export function rebuild(
   return t
 }
 
-/** Bytes a pattern needs in memory: its data and one more table entry (or, where the memory keeps yarns, its yarn note, the table having its own room). */
-export const bytesNeeded = (p: Pattern, model?: Model) =>
-  patternBytes(p.height, p.width) + (model && carriesYarns(model) ? YARN_ENTRY_MAX : 7)
+/** Bytes a pattern needs in memory: its data and one more table entry. */
+export const bytesNeeded = (p: Pattern) => patternBytes(p.height, p.width) + 7
 
-/** Free bytes in a memory image, for patterns added here: past the table and the yarn note's place. */
-export function freeBytes(model: Model, data: Uint8Array): number {
+/** Free bytes in a memory image, for patterns added to it: past the table. */
+export function freeBytes(model: Model, data: Uint8Array = emptyMemory(model)): number {
   const t = new Track(model, data)
-  const below = Math.max(t.tableBytes() + 7, reservedBytes(model, t.tableLength() - 1))
-  return t.size - t.availableOffset() - below
+  return t.size - t.availableOffset() - (t.tableBytes() + 7)
 }
 
-export function addPattern(model: Model, base: Uint8Array, p: Pattern): { track: Track; number: number } {
-  const patterns = patternsIn(model, base)
-  if (patterns.length >= 98) throw new Error('The machine holds 98 patterns of yours at most')
-  const free = freeBytes(model, base)
-  if (bytesNeeded(p, model) > free) throw new Error(`Needs ${bytesNeeded(p, model)} bytes, ${free} free`)
-  const used = new Set(patterns.map((q) => q.number))
-  let number = FIRST_NUMBER
-  while (used.has(number)) number++
-  const track = rebuild(model, base, [...patterns, { ...p, number }])
-  return { track: select(track, number), number }
-}
-
-export function replacePattern(model: Model, base: Uint8Array, number: number, p: Pattern): Track {
-  const patterns = patternsIn(model, base)
-  if (!patterns.some((q) => q.number === number)) throw new Error(`No pattern ${number}`)
-  return rebuild(
+/**
+ * The memory a load sends: `patterns` numbered 901, 902, … in this order, the one at `knit`
+ * selected to knit. Throws if they don't fit.
+ */
+export function memoryOf(model: Model, patterns: Pattern[], knit = 0): Track {
+  if (patterns.length > MAX_PATTERNS) throw new Error(`The machine holds ${MAX_PATTERNS} patterns of yours at most`)
+  const needed = patterns.reduce((n, p) => n + bytesNeeded(p), 0)
+  const free = freeBytes(model)
+  if (needed > free) throw new Error(`Doesn't fit: needs ${needed} bytes, the memory has ${free}`)
+  const t = rebuild(
     model,
-    base,
-    patterns.map((q) => (q.number === number ? { ...p, number } : q)),
+    emptyMemory(model),
+    patterns.map((p, i) => ({ ...p, number: FIRST_NUMBER + i })),
   )
+  return patterns.length ? select(t, FIRST_NUMBER + Math.min(Math.max(0, knit), patterns.length - 1)) : t
 }
-
-/** Delete pattern `number`; the ones after it move down a number, so they stay 901, 902, … */
-export function deletePattern(model: Model, base: Uint8Array, number: number): Track {
-  const patterns = patternsIn(model, base)
-  if (!patterns.some((q) => q.number === number)) throw new Error(`No pattern ${number}`)
-  const kept = patterns.filter((q) => q.number !== number).sort((a, b) => a.number - b.number)
-  const renumbered = new Map(kept.map((q, i) => [q.number, FIRST_NUMBER + i]))
-  return rebuild(
-    model,
-    base,
-    kept.map((q) => ({ ...q, number: renumbered.get(q.number)! })),
-    renumbered,
-  )
-}
-
-/** The number pattern `n` has after deleting `deleted` (null: it was the one deleted). */
-export const numberAfterDelete = (n: number, deleted: number) => (n === deleted ? null : n > deleted ? n - 1 : n)
 
 /**
  * Select a pattern to knit after loading: selector 2, centered, row 1; DOUBLE LENGTH on for a

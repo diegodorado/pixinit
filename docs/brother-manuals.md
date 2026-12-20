@@ -45,7 +45,9 @@ cable (`src/machines/brother/`).
   says so next to its Load button.
 - A track holds, besides the stitches: the pattern numbers, the selector position, each pattern's
   position and repeats, the variation keys (such as DOUBLE LENGTH), and the memo display.
-  The app adds its yarn colors in spare memory (see `src/machines/brother/yarns.ts`).
+  The app builds the track fresh for each load and sets the selector to the pattern chosen to
+  knit (`src/machines/brother/compose.ts`). Earlier versions also noted the yarn colors in spare
+  memory; the command-line pull still reads that note (`src/machines/brother/yarns.ts`).
 - A finished load or save ends with a "Pi" beep, and the lamps go back to how they were.
 - A pattern too long for the memory can be split over tracks or discs and loaded in turn. The app
   does this when it sends the canvas alone.

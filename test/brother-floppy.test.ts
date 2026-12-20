@@ -24,24 +24,12 @@ import { Brother, type BrotherEvent } from '../src/machines/brother.ts'
 import type { KnitPattern } from '../src/machines/types.ts'
 import { KnittingMachineSim, wire } from './km-sim.ts'
 import { inspectMemory } from '../src/machines/brother/inspect.ts'
-import { MachineLibrary, memoryStorage, patternKey } from '../src/machines/brother/library.ts'
 import {
-  findInMemory,
-  hasUnloadedChanges,
-  memoryToSend,
-  saveDraft,
-  syncToDraft,
-  working,
-} from '../src/machines/brother/draft.ts'
-import { readYarns, reservedBytes, YARNS_AT } from '../src/machines/brother/yarns.ts'
-import {
-  addPattern,
-  deletePattern,
-  numberAfterDelete,
-  emptyMemory,
+  bytesNeeded,
+  freeBytes,
+  memoryOf,
   patternsIn,
   rebuild,
-  replacePattern,
   selectPattern,
   selectedNumber,
 } from '../src/machines/brother/compose.ts'
@@ -474,7 +462,7 @@ function fakePort(model: Model) {
 
 async function testBrotherOverSerial() {
   const kp = picture(30, 90, 3)
-  const brother = new Brother(() => {}, 'KH-930', memoryStorage())
+  const brother = new Brother(() => {}, 'KH-930')
   const events: BrotherEvent['type'][] = []
   brother.listen((e) => events.push(e.type))
   const { port, km, close } = fakePort('KH-930')
@@ -492,68 +480,7 @@ async function testBrotherOverSerial() {
   assert.equal(events.filter((e) => e === 'loaded').length, n)
 }
 
-// ---- what the browser remembers ----
-
 /** Yarns sent with a pattern come back with it after a pull, whatever number the machine gave it. */
-function testLibraryMeta() {
-  const lib = new MachineLibrary('KH-940', memoryStorage())
-  const kp = picture(40, 30, 3)
-  const tracks = buildTracks('KH-940', fromSlots(40, 30, kp.indexes, 3))
-  lib.rememberSent(tracks, {
-    threads: ['#111111', '#ff0000', '#00ff00', '#0000ff'],
-    colors: 3,
-    aspect: 1.25,
-    width: 40,
-    height: 30,
-  })
-  const back = inspectMemory('KH-940', tracks[0].data).patterns[0]
-  const meta = lib.metaFor(back)!
-  assert.deepEqual(meta.threads, ['#111111', '#ff0000', '#00ff00'])
-  assert.equal(meta.aspect, 1.25)
-  assert.equal(meta.tracks, 1)
-  // one stitch different: a different pattern, nothing remembered
-  const other = { ...back, stitches: Uint8Array.from(back.stitches) }
-  other.stitches[0] ^= 1
-  assert.notEqual(patternKey(other), patternKey(back))
-  assert.equal(lib.metaFor(other), undefined)
-  // the memory image survives a round trip through storage
-  lib.saveMemory(tracks[0].data, 'loaded')
-  const mem = lib.memory()!
-  assert.deepEqual(mem.data, tracks[0].data)
-  assert.equal(mem.source, 'loaded')
-}
-
-/** The app's path for a pull: Brother over a fake port, the KM saves (552), the memory is kept. */
-async function testBrotherPull() {
-  const storage = memoryStorage()
-  const brother = new Brother(() => {}, 'KH-940', storage)
-  const types: string[] = []
-  brother.listen((e) => types.push(e.type))
-  const { port, km, close } = fakePort('KH-940')
-  await brother.connect(port)
-  // a pattern sent earlier, then the machine's memory pulled back
-  const kp = { ...picture(30, 20, 2), threads: ['#eeeeee', '#aa0000'], aspect: 1.4 }
-  await brother.send(kp)
-  const [t] = buildTracks('KH-940', fromSlots(30, 20, kp.indexes, 2))
-  brother.pull()
-  assert.ok(brother.isPulling)
-  await km.command('A00\r') // the machine checks the disc; nothing is refused while pulling
-  km.send(Uint8Array.of(13))
-  await km.rx.read(12, 2000)
-  await km.saveTrack(t)
-  await brother.disconnect()
-  close()
-  assert.ok(!brother.isPulling)
-  assert.ok(types.includes('pulling') && types.includes('receiving') && types.includes('pulled'), types.join())
-  const mem = brother.library.memory()!
-  assert.equal(mem.source, 'pulled')
-  assert.deepEqual(mem.data, t.data)
-  const p = inspectMemory('KH-940', mem.data).patterns[0]
-  assert.deepEqual(brother.library.metaFor(p)?.threads, ['#eeeeee', '#aa0000'])
-  // and the same storage gives it to a new Brother (a reload of the page)
-  assert.deepEqual(new Brother(() => {}, 'KH-940', storage).library.memory()!.data, t.data)
-}
-
 /** Rebuilding a real KH-930 memory from its patterns keeps them, their numbers and the machine's state. */
 function testComposeRealDumps() {
   for (let n = 1; n <= 6; n++) {
@@ -577,54 +504,24 @@ function testComposeRealDumps() {
   }
 }
 
-/** Add, replace, delete and select on one memory; numbers stay 901, 902, … with no gaps. */
-function testComposeEdits() {
-  const pat = (w: number, h: number, _seed: number, colors = 2) =>
-    fromSlots(w, h, picture(w, h, colors).indexes, colors)
-  let mem = emptyMemory('KH-940')
-  const a = pat(24, 10, 1)
-  const b = pat(40, 30, 2, 3)
-  const c = pat(16, 8, 3)
-  let r = addPattern('KH-940', mem, a)
-  assert.equal(r.number, 901)
-  mem = r.track.data
-  r = addPattern('KH-940', mem, b)
-  assert.equal(r.number, 902)
-  mem = r.track.data
-  // the newest is selected, DOUBLE LENGTH set for the multicolor one
-  assert.equal(selectedNumber('KH-940', mem), 902)
-  assert.ok(inspectMemory('KH-940', mem).variations.includes('DOUBLE LENGTH'))
-  r = addPattern('KH-940', mem, c)
-  assert.equal(r.number, 903)
-  mem = r.track.data
-  // 903 selected; deleting 902 moves it to 902, and the selection with it
-  mem = deletePattern('KH-940', mem, 902).data
+/** The memory a load sends: the patterns numbered 901, 902, … in order, the chosen one selected. */
+function testMemoryOf() {
+  const pat = (w: number, h: number, colors = 2) => fromSlots(w, h, picture(w, h, colors).indexes, colors)
+  const a = pat(24, 10)
+  const b = pat(40, 30, 3)
+  const c = pat(16, 8)
+  let mem = memoryOf('KH-940', [a, b, c], 1).data
   let i = inspectMemory('KH-940', mem)
   assert.deepEqual(i.problems, [])
   assert.deepEqual(
     i.patterns.map((p) => p.number),
-    [901, 902],
+    [901, 902, 903],
   )
-  assert.equal(selectedNumber('KH-940', mem), 902)
-  assert.deepEqual(Array.from(i.patterns[1].stitches), Array.from(c.stitches))
-  assert.equal(numberAfterDelete(903, 902), 902)
-  assert.equal(numberAfterDelete(901, 902), 901)
-  assert.equal(numberAfterDelete(902, 902), null)
-  // the next one goes at the end
-  r = addPattern('KH-940', mem, b)
-  assert.equal(r.number, 903)
-  mem = r.track.data
-  mem = replacePattern('KH-940', mem, 901, c).data
-  mem = selectPattern('KH-940', mem, 902).data
-  i = inspectMemory('KH-940', mem)
-  assert.deepEqual(i.problems, [])
-  assert.equal(selectedNumber('KH-940', mem), 902)
-  assert.ok(!i.variations.includes('DOUBLE LENGTH'))
   const by = new Map(i.patterns.map((p) => [p.number, p]))
   for (const [n, want] of [
-    [901, c],
-    [902, c],
-    [903, b],
+    [901, a],
+    [902, b],
+    [903, c],
   ] as const) {
     const got = by.get(n)!
     assert.deepEqual(
@@ -634,44 +531,63 @@ function testComposeEdits() {
     )
     assert.deepEqual(got.memo, want.memo ?? new Array(want.height).fill(0), `${n} memo`)
   }
-  assert.throws(() => deletePattern('KH-940', mem, 950), /No pattern 950/)
-  // a pattern that doesn't fit is refused, the memory untouched
-  assert.throws(() => addPattern('KH-930', emptyMemory('KH-930'), pat(200, 120, 4)), /Needs \d+ bytes/)
+  // 902 selected, on selector 2, DOUBLE LENGTH set for it (3 colors)
+  assert.equal(selectedNumber('KH-940', mem), 902)
+  assert.equal(i.selected?.selector, '2')
+  assert.ok(i.variations.includes('DOUBLE LENGTH'))
+  // another order, the first selected by default: DOUBLE LENGTH off for a 2-color one
+  mem = memoryOf('KH-940', [c, a]).data
+  i = inspectMemory('KH-940', mem)
+  assert.deepEqual(
+    i.patterns.map((p) => [p.number, p.width]),
+    [
+      [901, 16],
+      [902, 24],
+    ],
+  )
+  assert.equal(selectedNumber('KH-940', mem), 901)
+  assert.ok(!i.variations.includes('DOUBLE LENGTH'))
+  // choosing another after: the selection moves, the patterns stay
+  mem = selectPattern('KH-940', mem, 902).data
+  assert.equal(selectedNumber('KH-940', mem), 902)
+  // patterns that don't fit are refused
+  const big = pat(200, 120)
+  assert.ok(bytesNeeded(big) * 3 > freeBytes('KH-930'))
+  assert.throws(() => memoryOf('KH-930', [big, big, big]), /Doesn't fit/)
+  // nothing to send: an empty memory, nothing selected
+  assert.deepEqual(inspectMemory('KH-940', memoryOf('KH-940', []).data).patterns, [])
 }
 
 /** A memory with three patterns is loaded over the serial link, then saved back by the machine. */
 async function testBrotherLoadMemory() {
-  const storage = memoryStorage()
-  const brother = new Brother(() => {}, 'KH-940', storage)
+  const brother = new Brother(() => {}, 'KH-940')
+  const types: string[] = []
+  brother.listen((e) => types.push(e.type))
   const { port, km, close } = fakePort('KH-940')
   await brother.connect(port)
-  let mem = emptyMemory('KH-940')
-  for (const [w, h, colors] of [
-    [20, 12, 2],
-    [36, 16, 3],
-    [60, 40, 2],
-  ]) {
-    mem = addPattern('KH-940', mem, fromSlots(w, h, picture(w, h, colors).indexes, colors)).track.data
-  }
-  brother.library.saveDraft(mem)
+  const mem = memoryOf(
+    'KH-940',
+    (
+      [
+        [20, 12, 2],
+        [36, 16, 3],
+        [60, 40, 2],
+      ] as const
+    ).map(([w, h, colors]) => fromSlots(w, h, picture(w, h, colors).indexes, colors)),
+    2,
+  ).data
   brother.loadMemory(mem)
   const loaded = await km.loadTrack(1)
   assert.deepEqual(loaded.data, mem)
-  // loaded: the machine has it now, so the draft is gone
   await new Promise((r) => setTimeout(r, 50))
-  assert.equal(brother.library.draft(), null)
-  assert.deepEqual(brother.library.memory()!.data, mem)
-  assert.equal(brother.library.memory()!.source, 'loaded')
+  assert.ok(types.includes('memoryReady') && types.includes('loaded'), types.join())
   // a broken memory is not served
   const broken = mem.slice()
   broken[0] = 0xff
   assert.throws(() => brother.loadMemory(broken), /Memory check failed/)
-  // and it comes back from the machine as it went
-  brother.pull()
-  await km.saveTrack(loaded)
   await brother.disconnect()
   close()
-  const back = inspectMemory('KH-940', brother.library.memory()!.data)
+  const back = inspectMemory('KH-940', loaded.data)
   assert.deepEqual(
     back.patterns.map((p) => [p.number, p.width]),
     [
@@ -680,170 +596,7 @@ async function testBrotherLoadMemory() {
       [903, 60],
     ],
   )
-}
-
-/** The yarns travel in the memory: noted on every draft, read back on a pull by another browser. */
-async function testYarnsInMemory() {
-  const model = 'KH-940'
-  const here = new Brother(() => {}, model, memoryStorage())
-  const a = { ...picture(24, 10, 2), threads: ['#ffffff', '#112233'], aspect: 1.5 }
-  const b = { ...picture(40, 16, 3), threads: ['#ff0000', '#00ff00', '#0000ff'], aspect: 0.8 }
-  syncToDraft(here, a, null)
-  syncToDraft(here, b, null)
-  const draft = working(here)!.data
-  const stored = inspectMemory(model, draft).patterns
-  let noted = readYarns(model, draft, stored)
-  assert.deepEqual(noted.get(901)?.threads, a.threads)
-  assert.deepEqual(noted.get(902)?.threads, b.threads)
-  assert.equal(noted.get(902)?.aspect, 0.8)
-  // the note doesn't trouble the memory check
-  assert.deepEqual(inspectMemory(model, draft).problems, [])
-
-  // new yarns on the same stitches are a change to load, noted too
-  syncToDraft(here, { ...a, threads: ['#ffffff', '#445566'] }, 901)
-  noted = readYarns(model, working(here)!.data, stored)
-  assert.deepEqual(noted.get(901)?.threads, ['#ffffff', '#445566'])
-
-  // loaded here, pulled by a browser that never saw these patterns: the machine's note wins
-  const { port, km, close } = fakePort(model)
-  await here.connect(port)
-  here.loadMemory(working(here)!.data)
-  const loaded = await km.loadTrack(1)
-  await here.disconnect()
-  close()
-  const there = new Brother(() => {}, model, memoryStorage())
-  const other = fakePort(model)
-  await there.connect(other.port)
-  there.pull()
-  await other.km.saveTrack(loaded)
-  await there.disconnect()
-  other.close()
-  const back = inspectMemory(model, there.library.memory()!.data).patterns
-  assert.deepEqual(there.library.metaFor(back[0])?.threads, ['#ffffff', '#445566'])
-  assert.deepEqual(there.library.metaFor(back[1])?.threads, b.threads)
-  assert.equal(there.library.metaFor(back[1])?.aspect, 0.8)
-
-  // a damaged note is ignored
-  const damaged = loaded.data.slice()
-  damaged[YARNS_AT + 9] ^= 0xff
-  assert.equal(readYarns(model, damaged, back).size, 0)
-  // a pattern changed on the machine loses its note, the others keep theirs
-  const changed = loaded.data.slice()
-  changed[changed.length - back[1].offset - 1] ^= 0x01
-  const after = inspectMemory(model, changed).patterns
-  noted = readYarns(model, changed, after)
-  assert.deepEqual([...noted.keys()], [901])
-
-  // patterns added here never reach the note's place, however many
-  let mem = emptyMemory(model)
-  for (;;) {
-    try {
-      mem = addPattern(model, mem, fromSlots(200, 60, picture(200, 60, 2).indexes, 2)).track.data
-    } catch {
-      break
-    }
-  }
-  const t = new Track(model, mem)
-  const n = inspectMemory(model, mem).patterns.length
-  assert.ok(n > 5)
-  assert.ok(t.size - t.availableOffset() >= reservedBytes(model, n))
-}
-
-/** The canvas sent alone, over as many tracks as it needs: each track notes its yarns if it has room. */
-async function testYarnsSentAlone() {
-  const model = 'KH-940'
-  const brother = new Brother(() => {}, model, memoryStorage())
-  const { port, km, close } = fakePort(model)
-  await brother.connect(port)
-  // tall enough for 2 tracks: the first full to the brim, the second with room
-  const tall = { ...picture(200, 400, 4), threads: ['#101010', '#202020', '#303030', '#404040'], aspect: 1.2 }
-  await brother.send(tall)
-  const first = await km.loadTrack(1)
-  const second = await km.loadTrack(2)
-  await brother.disconnect()
-  close()
-  for (const t of [first, second]) {
-    const stored = inspectMemory(model, t.data).patterns
-    assert.deepEqual(inspectMemory(model, t.data).problems, [])
-    const noted = readYarns(model, t.data, stored).get(901)
-    const room = t.size - t.availableOffset() >= reservedBytes(model, 1)
-    if (room) assert.deepEqual(noted?.threads, tall.threads)
-    else assert.equal(noted, undefined)
-  }
-  assert.ok(readYarns(model, second.data, inspectMemory(model, second.data).patterns).has(901))
-}
-
-/** The canvas as a numbered pattern of the draft: added, changed in place, a new one, found again. */
-async function testCanvasDraft() {
-  const brother = new Brother(() => {}, 'KH-940', memoryStorage())
-  const a = { ...picture(24, 10, 2), threads: ['#ffffff', '#000000'], aspect: 1.5 }
-  let r = syncToDraft(brother, a, null)
-  assert.deepEqual(r, { number: 901 })
-  // drawing on it: the same number, changed in the draft
-  const a2 = { ...a, indexes: a.indexes.map((v, i) => (i === 0 ? 1 - v : v)) }
-  r = syncToDraft(brother, a2, 901)
-  assert.deepEqual(r, { number: 901 })
-  // unchanged: nothing written
-  const before = brother.library.draft()!.at
-  assert.deepEqual(syncToDraft(brother, a2, 901), { number: 901 })
-  assert.equal(brother.library.draft()!.at, before)
-  // a new picture: the next number
-  const b = { ...picture(40, 16, 3), threads: ['#ff0000', '#00ff00', '#0000ff'], aspect: 1 }
-  assert.deepEqual(syncToDraft(brother, b, null), { number: 902 })
-  let ps = inspectMemory('KH-940', working(brother)!.data).patterns
-  assert.deepEqual(
-    ps.map((p) => p.number),
-    [901, 902],
-  )
-  assert.deepEqual(brother.library.metaFor(ps[1])?.threads, b.threads)
-  assert.equal(findInMemory(brother, a2), 901)
-  assert.equal(findInMemory(brother, a), null)
-  // a number that's gone: added as a new one
-  assert.deepEqual(syncToDraft(brother, a, 950), { number: 903 })
-  // too big: the draft keeps what it had
-  const huge = { ...picture(200, 400, 4), aspect: 1 }
-  const kept = working(brother)!.data
-  r = syncToDraft(brother, huge, 901)
-  assert.equal(r.number, 901)
-  assert.match(r.error!, /999|bytes/)
-  assert.deepEqual(working(brother)!.data, kept)
-  // ready to send: the first pattern selected to knit (new ones don't take over the choice)
-  let send = memoryToSend(brother, b, 902)
-  assert.ok('data' in send)
-  assert.equal(selectedNumber('KH-940', send.data), 901)
-  // another chosen: it stays selected through edits and the send
-  saveDraft(brother, selectPattern('KH-940', working(brother)!.data, 902).data)
-  syncToDraft(brother, a, 901)
-  send = memoryToSend(brother, b, 902)
-  assert.ok('data' in send)
-  assert.equal(selectedNumber('KH-940', send.data), 902)
-  assert.equal(inspectMemory('KH-940', send.data).selected?.selector, '2')
-  assert.ok(inspectMemory('KH-940', send.data).variations.includes('DOUBLE LENGTH'))
-  // back to 901 before loading, so the rest goes on as before
-  saveDraft(brother, selectPattern('KH-940', working(brother)!.data, 901).data)
-  syncToDraft(brother, a2, 901)
-  send = memoryToSend(brother, b, 902)
-  assert.ok('data' in send)
-  assert.ok(hasUnloadedChanges(brother))
-  // loaded and pulled back: no draft, the canvas found by its stitches
-  const { port, km, close } = fakePort('KH-940')
-  await brother.connect(port)
-  brother.loadMemory(send.data)
-  const loaded = await km.loadTrack(1)
-  await new Promise((res) => setTimeout(res, 50))
-  assert.ok(!hasUnloadedChanges(brother))
-  syncToDraft(brother, a, 901) // a change not loaded, then a pull drops it
-  brother.pull()
-  await km.saveTrack(loaded)
-  await brother.disconnect()
-  close()
-  assert.equal(brother.library.draft(), null)
-  ps = inspectMemory('KH-940', working(brother)!.data).patterns
-  assert.deepEqual(
-    ps.map((p) => p.number),
-    [901, 902, 903],
-  )
-  assert.equal(findInMemory(brother, a2), 901)
+  assert.equal(selectedNumber('KH-940', loaded.data), 903)
 }
 
 for (const t of [
@@ -862,14 +615,9 @@ for (const t of [
   testInspectRealDumps,
   testInspectFindsProblems,
   testBrotherOverSerial,
-  testLibraryMeta,
-  testBrotherPull,
   testComposeRealDumps,
-  testComposeEdits,
+  testMemoryOf,
   testBrotherLoadMemory,
-  testCanvasDraft,
-  testYarnsInMemory,
-  testYarnsSentAlone,
 ]) {
   const start = Date.now()
   await t()

@@ -1,66 +1,49 @@
-// The machine page, in three sections, top to bottom:
+// The machine page, in three columns:
 //   Connection: the cable and the port (and what to do on an error)
-//   In the machine: what it is known to have (pulled with 552, or last loaded from here); Pull
-//   To send: the memory as it will be after loading (the draft: the canvas is one of its
-//            patterns), each pattern marked against the machine; Load (551), then knitting
-// A machine without a memory to pull (the Passap E6000) has Connection and a plain Send.
+//   Library:    every pattern; click the ones to send (a Brother takes several, in the order picked)
+//   To send:    what the machine gets, each with its number (901, 902, …) and the one selected to
+//               knit; Load (551), then knitting. A pattern too big for the memory goes alone.
+// Nothing is read back from the machine here: saving its memory (552) is for the command line.
 import { Brother, type BrotherEvent } from './machines/brother.ts'
-import {
-  bytesNeeded,
-  deletePattern,
-  emptyMemory,
-  freeBytes,
-  type MemoryPattern,
-  numberAfterDelete,
-  patternsIn,
-  replacePattern,
-  selectPattern,
-  selectedNumber,
-} from './machines/brother/compose.ts'
-import { hasUnloadedChanges, saveDraft, syncToDraft, working } from './machines/brother/draft.ts'
-import { patternKey } from './machines/brother/library.ts'
-import { ask } from './ask.ts'
-import { escapeHtml as esc, fileStamp } from './util.ts'
+import { bytesNeeded, FIRST_NUMBER, freeBytes, MAX_PATTERNS, memoryOf } from './machines/brother/compose.ts'
 import { discErrorsHtml } from './machines/brother/errors.ts'
-import { inspectMemory, type Inspection, type StoredPattern } from './machines/brother/inspect.ts'
-import { fromSlots } from './machines/brother/pattern.ts'
+import { fromSlots, type Pattern } from './machines/brother/pattern.ts'
 import type { KnitPattern, Machine, StatusLevel } from './machines/types.ts'
-import { DEFAULT_ASPECT, DEFAULT_THREADS, SLOTS, toRgba, validSize } from './pattern.ts'
-
-export interface EditorPattern {
-  width: number
-  height: number
-  cells: Uint8Array
-  threads: string[]
-  colors: number
-  aspect: number
-}
+import type { Library, LibraryItem } from './library.ts'
+import { toRgba } from './pattern.ts'
+import { escapeHtml as esc, fileStamp } from './util.ts'
 
 export interface MachinePageOptions {
   modal: HTMLElement
   machines: Machine[]
-  /** The pattern on the canvas (with its yarns and stitch ratio). */
-  getPattern(): KnitPattern
+  library: Library
+  /** The library pattern on the canvas (null: a new one, not kept yet). */
+  current(): string | null
   /** Ask for a serial port and connect the machine to it; false if none was picked. */
   connect(machine: Machine): Promise<boolean>
-  /** The number the canvas is in the memory draft, or null if it isn't in it. */
-  editing(): number | null
-  setEditing(n: number | null): void
-  /** Put the canvas's latest change into the draft now (it's otherwise a moment later). */
+  /** Put the canvas's latest change into the library now (it's otherwise a moment later). */
   flush(): void
-  /** Put a stored pattern on the canvas, as that number; `stay` keeps this page open. */
-  openInEditor(p: EditorPattern, label: string, number: number, stay?: boolean): void
-  /** Connection or memory changed: the toolbar and status bar follow. */
+  /** Connection changed: the toolbar follows. */
   changed(): void
   /** Called once it closes (Done, Escape, or the app switching views). */
   closed?(): void
 }
 
+/** What was made ready for the machine to load, as it was then. */
+interface Served {
+  tracks: number
+  /** Sent alone (one pattern over its tracks), not as a memory. */
+  alone: boolean
+  /** The pattern selected to knit: its number in the memory (null: sent alone) and colors. */
+  knit: { number: number | null; name: string; colors: number }
+  track: number
+  sent: number
+  total: number
+  loaded: number[]
+}
+
 interface LinkState {
-  /** The machine saving to us (552): sectors so far. */
-  pull: { sent: number; total: number }
-  /** Served for the machine to load (551): the memory (1 track) or the canvas alone (n tracks). */
-  load: { tracks: number; track: number; sent: number; total: number; loaded: number[]; alone: boolean } | null
+  load: Served | null
   /** The machine sent a command since the load was ready. */
   talking: boolean
   /** No word from the machine a while after the load was ready. */
@@ -68,94 +51,82 @@ interface LinkState {
   lastCommand: string
   error: string | null
   busy: boolean
-  /** The canvas's last change didn't fit in its pattern. */
-  syncError: string | null
 }
 
 /** After this long with no word from the machine, suggest checking the cable. */
 const QUIET_HINT_MS = 15000
-const PREVIEW_W = 200
-const PREVIEW_H = 180
 const ROW_PREVIEW = 48
+const CARD_PREVIEW = 120
 
 const keys = (ks: string[]) => `<span class="keys">${ks.map((k) => `<kbd>${esc(k)}</kbd>`).join('')}</span>`
-const when = (iso: string) =>
-  new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const kb = (bytes: number) => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`)
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 const progressBar = (sent: number, total: number) =>
-  `<div class="progress"><span style="width:${total ? (100 * sent) / total : 0}%"></span></div>`
+  `<div class="progress"><span style="width:${total ? Math.min(100, (100 * sent) / total) : 0}%"></span></div>`
 
-/** The slots and yarns to show a stored pattern with: the remembered ones, else the defaults. */
-function picture(p: StoredPattern, machine: Brother) {
-  const colors = p.slots ? p.colors : 2
-  const found = machine.library.metaFor(p)
-  const meta = found && found.colors === colors ? found : undefined
-  return {
-    meta,
-    colors,
-    cells: p.slots ?? Uint8Array.from(p.stitches),
-    height: p.slots ? p.height / p.colors : p.height,
-    threads: meta ? meta.threads : DEFAULT_THREADS.slice(0, colors),
-    aspect: meta?.aspect ?? DEFAULT_ASPECT,
-  }
-}
+/** A library pattern as the machine stores it (a multicolor one: a row per color). */
+const machinePattern = (it: LibraryItem): Pattern =>
+  fromSlots(it.state.width, it.state.height, it.state.cells, it.state.colors)
+
+const knitPattern = (it: LibraryItem): KnitPattern => ({
+  width: it.state.width,
+  height: it.state.height,
+  indexes: it.state.cells.slice(),
+  colors: it.state.colors,
+  threads: it.state.threads.slice(0, it.state.colors),
+  aspect: it.state.aspect,
+})
+
+/** Why a pattern can't go in a memory at all (null: it can); it can still be sent alone. */
+const tooBig = (m: Brother, p: Pattern) =>
+  p.height > 999
+    ? `${p.height} knitted rows, the memory takes 999`
+    : bytesNeeded(p) > freeBytes(m.model)
+      ? `needs ${kb(bytesNeeded(p))}, the memory has ${kb(freeBytes(m.model))}`
+      : null
 
 export function createMachinePage(o: MachinePageOptions) {
   const body = o.modal.querySelector<HTMLElement>('#machineBody')!
   const closeBtn = o.modal.querySelector<HTMLButtonElement>('#machineCloseBtn')!
   const messageEl = o.modal.querySelector<HTMLElement>('#machineMsg')!
+  const { library } = o
 
   let machine: Machine | null = null
   /** The error list stays open across redraws. */
   let errorsOpen = false
   let quietTimer = 0
-  const openPattern = (p: StoredPattern, b: Brother, stay = false) => {
-    const pic = picture(p, b)
-    // the editor has 4 slots: the pattern's yarns, then defaults it doesn't use
-    const threads = [...pic.threads, ...DEFAULT_THREADS.filter((t) => !pic.threads.includes(t))].slice(0, SLOTS)
-    o.openInEditor(
-      {
-        width: p.width,
-        height: pic.height,
-        cells: Uint8Array.from(pic.cells),
-        threads,
-        colors: pic.colors,
-        aspect: pic.aspect,
-      },
-      `pattern ${p.number} from the ${b.model} memory`,
-      p.number,
-      stay,
+
+  // ---- what to send, per machine, kept between visits ----
+
+  const sendKey = (m: Machine) => `send:${m.id}`
+  const knitKey = (m: Machine) => `knit:${m.id}`
+
+  /** The patterns picked to send, in order (gone ones dropped). */
+  const picked = (m: Machine): LibraryItem[] => {
+    let ids: string[] = []
+    try {
+      ids = JSON.parse(localStorage.getItem(sendKey(m)) ?? '[]')
+    } catch {
+      // unreadable: none
+    }
+    return ids.map((id) => library.get(id)).filter((i): i is LibraryItem => i !== undefined)
+  }
+  const setPicked = (m: Machine, ids: string[]) => localStorage.setItem(sendKey(m), JSON.stringify(ids))
+
+  /** Which of the picked patterns is selected to knit (its index; the first by default). */
+  const knitIndex = (m: Machine, items: LibraryItem[]) =>
+    Math.max(
+      0,
+      items.findIndex((i) => i.id === localStorage.getItem(knitKey(m))),
     )
-  }
 
-  /**
-   * Put the memory's first pattern on the canvas (it always shows one of them), staying here; an
-   * empty memory leaves the canvas as it is, to be added on its next stroke.
-   */
-  const showFirst = (b: Brother) => {
-    const w = working(b)
-    const first = w ? inspectMemory(b.model, w.data).patterns.find((p) => p.stitches.length) : undefined
-    if (first && validSize(first.width, picture(first, b).height)) openPattern(first, b, true)
-    else o.setEditing(null)
-  }
-
-  /** The memories shown, for the previews and actions: the machine's and the one to send. */
-  let shown: { machine: Inspection | null; send: Inspection | null } = { machine: null, send: null }
+  /** Bytes the picked patterns take. */
+  const usedBytes = (items: LibraryItem[]) => items.reduce((n, i) => n + bytesNeeded(machinePattern(i)), 0)
 
   const links = new Map<string, LinkState>()
   const link = (m: Machine) => {
     if (!links.has(m.id))
-      links.set(m.id, {
-        pull: { sent: 0, total: 0 },
-        load: null,
-        talking: false,
-        quiet: false,
-        lastCommand: '',
-        error: null,
-        busy: false,
-        syncError: null,
-      })
+      links.set(m.id, { load: null, talking: false, quiet: false, lastCommand: '', error: null, busy: false })
     return links.get(m.id)!
   }
 
@@ -168,6 +139,9 @@ export function createMachinePage(o: MachinePageOptions) {
     }, QUIET_HINT_MS)
   }
 
+  /** What the next 'ready' or 'memoryReady' is about: set just before serving. */
+  let serving: Pick<Served, 'alone' | 'knit'> | null = null
+
   const onEvent = (m: Brother, e: BrotherEvent) => {
     const s = link(m)
     switch (e.type) {
@@ -175,22 +149,15 @@ export function createMachinePage(o: MachinePageOptions) {
         s.error = null
         break
       case 'disconnected':
-        m.cancelPull()
         s.load = null
         s.talking = false
-        break
-      case 'pulling':
-        s.pull = { sent: 0, total: 0 }
-        s.load = null
-        s.error = null
-        break
-      case 'receiving':
-        s.pull = { sent: e.sent, total: e.total }
         break
       case 'memoryReady':
       case 'ready': {
         const tracks = e.type === 'ready' ? e.tracks : 1
-        s.load = { tracks, track: 1, sent: 0, total: 0, loaded: [], alone: e.type === 'ready' }
+        const what = serving ?? { alone: e.type === 'ready', knit: { number: null, name: 'The pattern', colors: 2 } }
+        s.load = { ...what, tracks, track: 1, sent: 0, total: 0, loaded: [] }
+        serving = null
         s.talking = false
         s.error = null
         startQuietTimer(s)
@@ -219,6 +186,9 @@ export function createMachinePage(o: MachinePageOptions) {
   }
   for (const m of o.machines) if (m instanceof Brother) m.listen((e) => onEvent(m, e))
 
+  // the library changed (a pattern drawn, renamed or deleted): the lists follow
+  library.listen(() => refresh())
+
   // ---- rendering ----
 
   const refresh = () => {
@@ -227,18 +197,8 @@ export function createMachinePage(o: MachinePageOptions) {
 
   const render = () => {
     const m = machine!
-    if (!(m instanceof Brother)) {
-      body.innerHTML = connectionSection(m) + plainSendSection(m)
-      return
-    }
-    const known = m.library.memory()
-    const w = working(m)
-    shown = {
-      machine: known ? inspectMemory(m.model, known.data) : null,
-      send: w ? inspectMemory(m.model, w.data) : null,
-    }
-    body.innerHTML = connectionSection(m) + machineSection(m) + sendSection(m)
-    body.querySelectorAll<HTMLCanvasElement>('canvas[data-pattern]').forEach((c) => drawPreview(c, m))
+    body.innerHTML = connectionSection(m) + librarySection(m) + sendSection(m)
+    body.querySelectorAll<HTMLCanvasElement>('canvas[data-id]').forEach(drawThumb)
     const details = body.querySelector<HTMLDetailsElement>('details.discErrors')
     if (details) details.open = errorsOpen
   }
@@ -280,211 +240,118 @@ export function createMachinePage(o: MachinePageOptions) {
     </section>`
   }
 
-  // 2. In the machine
+  // 2. Library: click to pick
 
-  const machineSection = (m: Brother) => {
-    const s = link(m)
-    const g = m.guide
-    const known = m.library.memory()
-    const r = shown.machine
-    let pull: string
-    if (m.isPulling) {
-      const how = g.save
-        ? `On the machine, type ${keys(g.save.keys)}. It shows the track number it will save to; press ${keys(g.save.confirm)}.`
-        : esc(g.saveText!)
-      pull = `<div class="task"><p>${how}</p>
-        ${s.pull.total ? `${progressBar(s.pull.sent, s.pull.total)}<span class="ok">${s.pull.sent} of ${s.pull.total} sectors</span>` : `<p class="note">Waiting for the machine (a full memory takes about 35 seconds)…</p>`}
-        <div class="do"><button data-act="cancelPull">Cancel</button></div></div>`
-    } else {
-      // not while a load is under way (the machine is busy with it); a finished one doesn't count
-      const loading = s.load !== null && s.load.loaded.length < s.load.tracks
-      pull = `<div class="do"><button data-act="pull" ${m.connected && !loading ? '' : 'disabled'} title="${m.connected ? 'The machine sends its whole memory (nothing in it changes); it replaces what is shown here, changes included' : 'Connect first'}">Pull from machine</button>
-        ${known ? `<button data-act="downloadMachine" class="quiet">Download .dat</button>` : ''}</div>`
-    }
-    const asOf = known
-      ? `<p>As of ${esc(when(known.at))}, ${known.source === 'pulled' ? 'pulled from the machine' : 'loaded from here'}. Changes made on the machine since don't show.</p>`
-      : `<p>Nothing known yet: pull to see what's in the machine.</p>`
-    const rows = r
-      ? r.patterns.length
-        ? `<ul class="memRows">${r.patterns.map((p, i) => row(m, p, i)).join('')}</ul>`
-        : `<p class="note">No patterns of yours (901 and up).</p>`
-      : ''
-    const problems = r ? r.problems.length + r.patterns.reduce((n, p) => n + p.problems.length, 0) : 0
+  const librarySection = (m: Machine) => {
+    const items = library.items
+    const chosen = picked(m)
+    const brother = m instanceof Brother ? m : null
+    // room left in the memory for one more
+    const free = brother ? freeBytes(brother.model) - usedBytes(chosen) : 0
+    const rows = items.map((it) => {
+      const at = chosen.findIndex((c) => c.id === it.id)
+      const { width, height, colors } = it.state
+      let state = ''
+      let off = ''
+      if (brother) {
+        const p = machinePattern(it)
+        const big = tooBig(brother, p)
+        if (at >= 0) state = `<span class="badge number">${FIRST_NUMBER + at}</span>`
+        else if (big) {
+          off = `Too big for the memory (${big}): it can only be sent alone`
+          state = `<button data-act="sendAlone" data-id="${esc(it.id)}" class="quiet" ${m.connected && !link(m).load ? '' : 'disabled title="Connect first"'}>Send alone</button>`
+        } else if (chosen.length >= MAX_PATTERNS) off = `The memory holds ${MAX_PATTERNS} patterns`
+        else if (bytesNeeded(p) > free)
+          off = `Doesn't fit with the others: needs ${kb(bytesNeeded(p))}, ${kb(Math.max(0, free))} left`
+      } else if (at === 0) state = `<span class="badge number">✓</span>`
+      return `<li class="libRow${at >= 0 ? ' on' : ''}${off ? ' off' : ''}" data-pick="${esc(it.id)}" title="${esc(off || (at >= 0 ? 'Click to take it out' : 'Click to send it'))}">
+        <canvas data-id="${esc(it.id)}" data-size="${ROW_PREVIEW}"></canvas>
+        <span class="what"><b>${esc(it.name)}</b><span>${width} × ${height} · ${plural(colors, 'color')}${it.featured ? ' · featured' : ''}${it.id === o.current() ? ' · on the canvas' : ''}</span></span>
+        ${state}</li>`
+    })
+    const hint = brother
+      ? `Click the patterns to send: they get the numbers ${FIRST_NUMBER}, ${FIRST_NUMBER + 1}, … in the order you pick them.`
+      : 'Click the pattern to send.'
     return `<section class="pageSection">
-      <h3>In the machine</h3>
-      ${asOf}
-      ${rows}
-      ${problems ? `<p class="error">✗ ${plural(problems, 'problem')} in this memory${r!.problems.length ? `: ${esc(r!.problems.join('; '))}` : ''}</p>` : ''}
-      ${pull}
+      <h3>Library</h3>
+      <p class="note">${hint}</p>
+      ${items.length ? `<ul class="libRows">${rows.join('')}</ul>` : `<p class="note">No patterns yet: draw one, or import a picture.</p>`}
     </section>`
-  }
-
-  /** One pattern in the machine, compact. */
-  const row = (m: Brother, p: StoredPattern, i: number) => {
-    const pic = picture(p, m)
-    const selected = Number(shown.machine?.selected?.pattern) === p.number
-    return `<li><canvas data-pattern="${i}" data-src="machine" data-size="${ROW_PREVIEW}"></canvas>
-      <b>${p.number}</b> <span>${p.width} × ${pic.height} · ${plural(pic.colors, 'color')}</span>${
-        selected ? ` <span class="badge knit" title="The pattern the machine has selected">selected</span>` : ''
-      }</li>`
   }
 
   // 3. To send
 
-  const sendSection = (m: Brother) => {
-    const w = working(m)
-    const r = shown.send
-    const unloaded = hasUnloadedChanges(m)
-    const state = !w
-      ? `<p>An empty memory: the canvas is added to it as you draw. Loading it replaces what the machine has.</p>`
-      : unloaded
-        ? `<p class="changed"><b>Changed here</b> ${esc(when(w.at))}: ${esc(diffText())}. Load to send it.</p>
-           <div class="do"><button data-act="discard" class="quiet">Discard changes</button></div>`
-        : `<p class="ok">Same as the machine.</p>`
-    const cards = r ? r.patterns.map((p, i) => card(m, p, i)).join('') : ''
-    // free for patterns added here: past the table and the yarns kept in memory
-    const free = w ? freeBytes(m.model, w.data) : 0
-    const used = r ? r.size - 288 - free : 0
-    const problems = r ? r.problems.length + r.patterns.reduce((n, p) => n + p.problems.length, 0) : 0
-    const summary = r
-      ? `<p class="note">${plural(r.patterns.length, 'pattern')} · ${kb(used)} used, ${kb(free)} free${r.variations.length ? ` · ${esc(r.variations.join(', '))}` : ''}</p>
-         ${progressBar(used, r.size - 288)}
-         ${problems ? `<p class="error">✗ ${plural(problems, 'problem')}: fix or delete before loading${r.problems.length ? ` (${esc(r.problems.join('; '))})` : ''}</p>` : ''}`
-      : ''
+  const sendSection = (m: Machine) => {
+    if (!(m instanceof Brother)) return plainSendSection(m)
+    const chosen = picked(m)
+    const s = link(m)
+    const knit = knitIndex(m, chosen)
+    const used = usedBytes(chosen)
+    const size = freeBytes(m.model)
+    const cards = chosen.map((it, i) => card(it, i, i === knit)).join('')
+    const summary = chosen.length
+      ? `<p class="note">${plural(chosen.length, 'pattern')} · ${kb(used)} of ${kb(size)} used</p>${progressBar(used, size)}`
+      : `<p class="note">Nothing picked yet: click patterns in the library.</p>`
     return `<section class="pageSection">
       <h3>To send</h3>
-      ${state}
-      ${loadBlock(m, w !== null && !problems, unloaded)}
-      ${summary}
-      ${canvasLine(m, r)}
-      ${cards ? `<ul class="memPatterns">${cards}</ul>` : ''}
+      ${s.load ? '' : summary}
+      ${loadBlock(m, chosen)}
+      ${!s.load && cards ? `<ul class="memPatterns sendList">${cards}</ul>` : ''}
     </section>`
   }
 
-  /** What the draft changes against the machine: new, changed, removed pattern numbers. */
-  const diffText = () => {
-    const before = new Map((shown.machine?.patterns ?? []).map((p) => [p.number, patternKey(p)]))
-    const after = new Map((shown.send?.patterns ?? []).map((p) => [p.number, patternKey(p)]))
-    const added = [...after.keys()].filter((n) => !before.has(n))
-    const changed = [...after.keys()].filter((n) => before.has(n) && before.get(n) !== after.get(n))
-    const removed = [...before.keys()].filter((n) => !after.has(n))
-    const was = shown.machine?.selected ? Number(shown.machine.selected.pattern) : null
-    const now = toKnit()
-    const parts = [
-      added.length ? `new ${added.join(', ')}` : '',
-      changed.length ? `changed ${changed.join(', ')}` : '',
-      removed.length ? `removed ${removed.join(', ')}` : '',
-      // against what the machine is known to have selected (nothing known: every pattern is new anyway)
-      shown.machine && now !== null && now !== was ? `knit ${now}` : '',
-    ].filter(Boolean)
-    // same stitches: the yarns noted with them (or the machine's own selection) differ
-    return parts.join(', ') || 'yarns'
-  }
-
-  /** The pattern the load leaves selected to knit (null: none, an empty memory). */
-  const toKnit = () => {
-    if (!(machine instanceof Brother)) return null
-    const w = working(machine)
-    return w ? selectedNumber(machine.model, w.data) : null
-  }
-
-  /** The canvas: which number it is, or that it isn't in this memory yet. */
-  const canvasLine = (m: Brother, r: Inspection | null) => {
-    const kp = o.getPattern()
-    const pattern = fromSlots(kp.width, kp.height, kp.indexes, kp.colors)
-    const n = o.editing()
-    const s = link(m)
-    const needed = bytesNeeded(pattern, m.model)
-    const size = `${kp.width} × ${kp.height}, ${plural(kp.colors, 'color')}, ${kb(needed)}`
-    // on the canvas: its card says so
-    if (n !== null && r?.patterns.some((p) => p.number === n)) {
-      return s.syncError
-        ? `<p class="warn">The canvas's last change doesn't fit, so ${n} keeps the one before: ${esc(s.syncError)}</p>`
-        : ''
-    }
-    const free = freeBytes(m.model, working(m)?.data ?? emptyMemory(m.model))
-    const fits = needed <= free && pattern.height <= 999
-    const used = new Set(r?.patterns.map((p) => p.number) ?? [])
-    let next = 901
-    while (used.has(next)) next++
-    return `<div class="do canvasLine"><p>The canvas (${size}) isn't in it yet.</p>
-      <button data-act="add" ${fits ? '' : 'disabled'}>Add as ${next}</button>
-      ${fits ? '' : `<span class="warn">doesn't fit: ${pattern.height > 999 ? `${pattern.height} knitted rows, the machine takes 999` : `needs ${kb(needed)}, ${kb(free)} free`}</span>`}</div>
-      ${fits ? '' : `<p class="note">Too big for the memory: <button data-act="sendAlone" class="quiet" ${m.connected ? '' : 'disabled'}>send the canvas alone</button> instead, over as many tracks as it needs (it replaces every pattern in the machine).</p>`}`
-  }
-
-  /** A pattern as it will be in the machine, with what can be done with it. */
-  const card = (m: Brother, p: StoredPattern, i: number) => {
-    if (!p.stitches.length) {
-      return `<li class="memPattern"><div class="info"><h3>${p.number}</h3>${p.problems.map((x) => `<p class="error">✗ ${esc(x)}</p>`).join('')}
-        <div class="do"><button data-act="delete" data-number="${p.number}">Delete</button></div></div></li>`
-    }
-    const pic = picture(p, m)
-    const yarns = pic.meta
-      ? `<p class="yarns">${pic.threads.map((t) => `<span class="swatch" style="background:${t}" title="${t}"></span>`).join('')} yarns as sent ${esc(when(pic.meta.sentAt))}</p>`
-      : `<p class="note">Yarns unknown (not sent from this browser): default colors.</p>`
-    const canOpen = validSize(p.width, pic.height)
-    const onCanvas = p.number === o.editing()
-    const knit = p.number === toKnit()
-    const inMachine = shown.machine?.patterns.find((q) => q.number === p.number)
-    const state = !inMachine ? 'new' : patternKey(inMachine) === patternKey(p) ? '' : 'changed'
-    const badges = [
-      knit ? `<span class="badge knit" title="Selected on the machine when it loads">to knit</span>` : '',
-      onCanvas ? `<span class="badge canvas">on the canvas</span>` : '',
-      state ? `<span class="badge new" title="Load to send it">${state}</span>` : '',
-    ].join('')
-    return `<li class="memPattern${onCanvas ? ' onCanvas' : ''}">
-      <canvas data-pattern="${i}" data-src="send" ${canOpen ? `data-act-open="${i}" title="Edit it on the canvas"` : ''}></canvas>
+  /** A pattern as it goes to the machine: its number, and whether it's the one selected to knit. */
+  const card = (it: LibraryItem, i: number, knit: boolean) => {
+    const { width, height, colors } = it.state
+    return `<li class="memPattern" draggable="true" data-index="${i}" title="Drag to change the order">
+      <canvas data-id="${esc(it.id)}" data-size="${CARD_PREVIEW}"></canvas>
       <div class="info">
-        <h3>${p.number} ${badges}</h3>
-        <p>${p.width} stitches × ${pic.height} rows · ${pic.colors > 2 ? `${pic.colors} colors, double bed (${p.height} knitted rows)` : '2 colors, single bed'}</p>
-        ${yarns}
-        ${p.problems.map((x) => `<p class="error">✗ ${esc(x)}</p>`).join('')}
-        ${p.warnings.map((x) => `<p class="note">! ${esc(x)}</p>`).join('')}
+        <h3>${FIRST_NUMBER + i} <span class="name">${esc(it.name)}</span> ${knit ? `<span class="badge knit" title="Selected on the machine when it loads">to knit</span>` : ''}</h3>
+        <p>${width} stitches × ${height} rows · ${colors > 2 ? `${colors} colors, double bed (${height * colors} knitted rows)` : '2 colors, single bed'}</p>
+        <p class="yarns">${it.state.threads
+          .slice(0, colors)
+          .map((t) => `<span class="swatch" style="background:${t}" title="${t}"></span>`)
+          .join('')}</p>
         <div class="do">
-          ${knit ? '' : `<button data-act="knit" data-number="${p.number}" title="Have it selected on the machine when it loads">Knit this one</button>`}
-          <button data-act="open" data-pattern="${i}" ${canOpen ? '' : `disabled title="The editor takes 8 to 200 stitches by 8 to 400 rows"`}>Edit</button>
-          <button data-act="delete" data-number="${p.number}">Delete</button>
-          ${state === 'changed' ? `<button data-act="restore" data-number="${p.number}" title="Back to what the machine has">Restore</button>` : ''}
+          ${knit ? '' : `<button data-act="knit" data-id="${esc(it.id)}" title="Have it selected on the machine when it loads">Knit this one</button>`}
+          <button data-act="unpick" data-id="${esc(it.id)}">Remove</button>
         </div>
       </div></li>`
   }
 
   /** Load: the button, then the keys on the machine and its progress, then knitting. */
-  const loadBlock = (m: Brother, canLoad: boolean, unloaded: boolean) => {
+  const loadBlock = (m: Brother, chosen: LibraryItem[]) => {
     const s = link(m)
     const g = m.guide
     const loadKeys = (n: number) => (g.load ? keys(g.load(n)) : esc(g.loadText!.replace('page 1', `page ${n}`)))
     const l = s.load
     if (!l) {
-      return `<div class="do loadLine"><button data-act="load" class="${unloaded ? 'primary' : ''}" ${canLoad && m.connected && !m.isPulling ? '' : 'disabled'}>Load into machine</button>
-        <span class="note">${m.connected ? (unloaded ? 'sends the patterns above' : 'sends them again') : 'connect first'}</span>
-        ${working(m) ? `<button data-act="downloadSend" class="quiet left">Download .dat</button>` : ''}</div>`
+      return `<div class="do loadLine"><button data-act="load" class="primary" ${chosen.length && m.connected ? '' : 'disabled'}>Load into machine</button>
+        <span class="note">${m.connected ? (chosen.length ? `sends ${plural(chosen.length, 'pattern')}` : 'pick patterns first') : 'connect first'}</span>
+        ${chosen.length ? `<button data-act="download" class="quiet left">Download .dat</button>` : ''}</div>
+        ${g.loadNote ? `<p class="note">${esc(g.loadNote)}</p>` : ''}`
     }
     const first = l.loaded.includes(1)
     const all = l.loaded.length >= l.tracks
-    // what gets knitted: the canvas sent alone, else the pattern selected in the memory
-    const chosen = toKnit()
-    const knitting = l.alone ? null : shown.send?.patterns.find((p) => p.number === chosen && p.stitches.length)
-    const colors = l.alone ? o.getPattern().colors : knitting ? (knitting.slots ? knitting.colors : 2) : 2
-    const kg = g.knit?.(colors)
+    const kg = g.knit?.(l.knit.colors)
     const list = (items: string[]) => `<ol class="knitSteps">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`
+    const what = l.knit.number === null ? esc(l.knit.name) : `Pattern ${l.knit.number} (${esc(l.knit.name)})`
     const knitStep = kg
-      ? `<p>${knitting ? `Pattern ${knitting.number}` : 'The pattern'} is set up on selector 2, centered on the needle bed, from row 1. <b>${esc(kg.title)}</b>:</p>
+      ? `<p>${what} is set up on selector 2, centered on the needle bed, from row 1. <b>${esc(kg.title)}</b>:</p>
          ${list(kg.steps)}
          ${kg.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
-         ${l.alone ? '' : `<p class="note">To knit another pattern, choose it below and load again, or pick its number on the machine as usual.</p>`}`
+         ${l.alone ? '' : `<p class="note">To knit another of them, pick its number on the machine as usual, or choose it here and load again.</p>`}`
       : `<p>${esc(g.select?.text ?? 'Knit as usual.')} ${g.select?.keys ? keys(g.select.keys) : ''}</p>${
-          colors > 2 && g.doubleLength ? `<p class="note">${esc(g.doubleLength)}</p>` : ''
+          l.knit.colors > 2 && g.doubleLength ? `<p class="note">${esc(g.doubleLength)}</p>` : ''
         }`
     const steps: { done: boolean; html: string }[] = [
       {
         done: true,
-        html: `<p>${l.alone ? `The canvas alone is ready: ${plural(l.tracks, 'track')}, checked.` : 'Ready to load, checked.'}</p>`,
+        html: `<p>${l.alone ? `${esc(l.knit.name)} alone is ready: ${plural(l.tracks, 'track')}, checked.` : 'Ready to load, checked.'}</p>`,
       },
       {
         done: s.talking || first,
-        html: `${kg ? `<p class="before">Before, at the machine: ${kg.before.map(esc).join(' ')}</p>` : ''}<p>On the machine, type ${loadKeys(1)}</p>${g.loadNote ? `<p class="note">${esc(g.loadNote)}</p>` : ''}${
+        html: `${kg ? `<p class="before">Before, at the machine: ${kg.before.map(esc).join(' ')}</p>` : ''}<p>On the machine, type ${loadKeys(1)}</p>${g.loadNote && !l.alone ? `<p class="note">${esc(g.loadNote)}</p>` : ''}${
           !s.talking && !first && s.quiet
             ? `<p class="warn">Nothing from the machine yet. Check that it is on, the cable is in all the way, and type the command again.</p>`
             : ''
@@ -498,10 +365,7 @@ export function createMachinePage(o: MachinePageOptions) {
             : ''
         }${first ? `<span class="ok">Loaded</span>` : ''}`,
       },
-      {
-        done: false,
-        html: `${knitStep}${l.tracks > 1 ? nextTracks(l, loadKeys) : ''}`,
-      },
+      { done: false, html: `${knitStep}${l.tracks > 1 ? nextTracks(l, loadKeys) : ''}` },
     ]
     const current = steps.findIndex((st) => !st.done)
     return `<div class="task"><ol class="guide">${steps
@@ -510,7 +374,7 @@ export function createMachinePage(o: MachinePageOptions) {
       <div class="do"><button data-act="stopLoad">${all ? 'Close' : 'Cancel'}</button></div></div>`
   }
 
-  const nextTracks = (l: NonNullable<LinkState['load']>, loadKeys: (n: number) => string) => {
+  const nextTracks = (l: Served, loadKeys: (n: number) => string) => {
     const rows = []
     for (let t = 2; t <= l.tracks; t++) {
       const state = l.loaded.includes(t)
@@ -524,54 +388,79 @@ export function createMachinePage(o: MachinePageOptions) {
       <ul class="tracks">${rows.join('')}</ul>`
   }
 
-  // a machine with no memory to show: send the canvas
+  // a machine with no memory (the Passap E6000): the one pattern picked
   const plainSendSection = (m: Machine) => {
     const s = link(m)
-    const p = o.getPattern()
+    const it = picked(m)[0]
     return `<section class="pageSection">
       <h3>To send</h3>
-      <p>The canvas: ${p.width} × ${p.height}, ${plural(p.colors, 'color')}.</p>
-      <div class="do"><button data-act="sendPlain" class="${m.connected ? 'primary' : ''}" ${m.connected && !s.busy ? '' : 'disabled'}>Send pattern</button>
+      ${
+        it
+          ? `<ul class="memPatterns"><li class="memPattern"><canvas data-id="${esc(it.id)}" data-size="${CARD_PREVIEW}"></canvas>
+              <div class="info"><h3>${esc(it.name)}</h3><p>${it.state.width} × ${it.state.height}, ${plural(it.state.colors, 'color')}.</p></div></li></ul>`
+          : `<p class="note">Nothing picked yet: click a pattern in the library.</p>`
+      }
+      <div class="do"><button data-act="sendPlain" class="${m.connected ? 'primary' : ''}" ${it && m.connected && !s.busy ? '' : 'disabled'}>Send pattern</button>
       ${m.connected ? '' : '<span class="note">connect first</span>'}</div>
     </section>`
   }
 
-  const drawPreview = (c: HTMLCanvasElement, m: Brother) => {
-    const r = c.dataset.src === 'machine' ? shown.machine : shown.send
-    const p = r!.patterns[Number(c.dataset.pattern)]
-    if (!p?.stitches.length) return
-    const pic = picture(p, m)
-    c.width = p.width
-    c.height = pic.height
+  /** A pattern's thumbnail: one pixel per stitch, shown with its stitch ratio, fitted in `data-size`. */
+  const drawThumb = (c: HTMLCanvasElement) => {
+    const it = library.get(c.dataset.id!)
+    if (!it) return
+    const { width, height, aspect, cells, threads } = it.state
+    c.width = width
+    c.height = height
     const ctx = c.getContext('2d')!
-    const img = ctx.createImageData(p.width, pic.height)
-    toRgba(pic.cells, pic.threads, img.data)
+    const img = ctx.createImageData(width, height)
+    toRgba(cells, threads, img.data)
     ctx.putImageData(img, 0, 0)
-    // each stitch drawn `aspect` times taller than wide, as on the canvas
-    const maxW = c.dataset.size ? Number(c.dataset.size) : PREVIEW_W
-    const maxH = c.dataset.size ? Number(c.dataset.size) : PREVIEW_H
-    const tall = pic.height * pic.aspect
-    const w = Math.min(maxW, (maxH * p.width) / tall)
+    const max = Number(c.dataset.size)
+    const tall = height * aspect
+    const w = Math.min(max, (max * width) / tall)
     c.style.width = `${w}px`
-    c.style.height = `${(w * tall) / p.width}px`
+    c.style.height = `${(w * tall) / width}px`
   }
 
   // ---- actions ----
 
-  const download = (name: string, data: BlobPart, type: string) => {
+  const download = (name: string, data: BlobPart) => {
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([data], { type }))
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }))
     a.download = name
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+
+  /** The memory the picked patterns make. */
+  const memory = (b: Brother) => {
+    const chosen = picked(b)
+    const knit = knitIndex(b, chosen)
+    return { chosen, knit, track: memoryOf(b.model, chosen.map(machinePattern), knit) }
+  }
+
+  /** Pick a pattern to send, or take it out; one that doesn't fit isn't picked. */
+  const togglePick = (m: Machine, id: string) => {
+    const chosen = picked(m)
+    const ids = chosen.map((i) => i.id)
+    const at = ids.indexOf(id)
+    if (at >= 0) ids.splice(at, 1)
+    else if (m instanceof Brother) {
+      const it = library.get(id)
+      if (!it) return
+      const p = machinePattern(it)
+      if (tooBig(m, p) || ids.length >= MAX_PATTERNS || bytesNeeded(p) > freeBytes(m.model) - usedBytes(chosen)) return
+      ids.push(id)
+    } else ids.splice(0, ids.length, id)
+    setPicked(m, ids)
   }
 
   const act = async (what: string, btn: HTMLElement) => {
     const m = machine!
     const s = link(m)
     const b = m instanceof Brother ? m : null
-    const w = b && working(b)
-    const number = Number(btn.dataset.number)
+    const id = btn.dataset.id ?? ''
     s.error = null
     try {
       switch (what) {
@@ -585,129 +474,48 @@ export function createMachinePage(o: MachinePageOptions) {
           render()
           await m.disconnect()
           break
-        case 'sendPlain':
+        case 'sendPlain': {
+          const it = picked(m)[0]
+          if (!it) break
           s.busy = true
           render()
-          await m.send(o.getPattern())
-          break
-        case 'pull':
-          // what the machine has is the truth: the pull replaces any changes made here
-          b!.pull()
-          break
-        case 'cancelPull':
-          b!.cancelPull()
-          break
-        case 'load': {
-          o.flush()
-          const now = working(b!)
-          // the yarns go along, noted in the memory (a memory pulled without them gets them here)
-          if (now) b!.loadMemory(saveDraft(b!, now.data))
+          await m.send(knitPattern(it))
           break
         }
-        case 'sendAlone':
-          await b!.send(o.getPattern())
+        case 'load': {
+          // the canvas's latest strokes go in first
+          o.flush()
+          const { chosen, knit, track } = memory(b!)
+          const it = chosen[knit]
+          serving = { alone: false, knit: { number: FIRST_NUMBER + knit, name: it.name, colors: it.state.colors } }
+          b!.loadMemory(track.data)
           break
+        }
+        case 'sendAlone': {
+          o.flush()
+          const it = library.get(id)
+          if (!it) break
+          serving = { alone: true, knit: { number: null, name: it.name, colors: it.state.colors } }
+          await b!.send(knitPattern(it))
+          break
+        }
+        case 'download': {
+          const { track } = memory(b!)
+          download(`${b!.model.toLowerCase()}-memory-${fileStamp(new Date().toISOString())}.dat`, track.data)
+          break
+        }
         case 'stopLoad':
           s.load = null
           break
-        case 'discard': {
-          if (
-            !(await ask({
-              title: 'Discard the changes?',
-              text: 'The memory goes back to what the machine has, and so does the canvas.',
-              ok: 'Discard',
-            }))
-          )
-            break
-          // the canvas's latest strokes go into the draft first, so none lands after the discard
-          o.flush()
-          b!.library.clearDraft()
-          // the canvas follows: its pattern as the machine has it, or unbound if it was new here
-          const n = o.editing()
-          const p = n === null ? undefined : shown.machine?.patterns.find((q) => q.number === n)
-          if (p) openPattern(p, b!, true)
-          else showFirst(b!)
+        case 'knit':
+          localStorage.setItem(knitKey(m), id)
           break
-        }
-        case 'restore': {
-          const p = shown.machine?.patterns.find((q) => q.number === number)
-          if (!p) break
-          if (
-            !(await ask({
-              title: `Restore pattern ${number}?`,
-              text: 'It goes back to what the machine has; the changes made to it here are lost.',
-              ok: 'Restore',
-            }))
-          )
-            break
-          // the canvas's latest strokes go into the draft first, so none lands after the restore
-          o.flush()
-          const data = replacePattern(b!.model, working(b!)!.data, number, p).data
-          // nothing else changed: no draft at all, as after Discard
-          const key = (ps: MemoryPattern[]) => ps.map((q) => `${q.number}:${patternKey(q)}`).join()
-          if (key(patternsIn(b!.model, data)) === key(shown.machine!.patterns)) b!.library.clearDraft()
-          else saveDraft(b!, data)
-          // the canvas showing it follows
-          if (o.editing() === number) openPattern(p, b!, true)
-          break
-        }
-        case 'knit': {
-          // the canvas's latest strokes go in first, so the choice lands on top of them
-          o.flush()
-          const now = working(b!)
-          if (now) saveDraft(b!, selectPattern(b!.model, now.data, number).data)
-          break
-        }
-        case 'add': {
-          const r = syncToDraft(b!, o.getPattern(), null)
-          if (r.error) throw new Error(r.error)
-          o.setEditing(r.number)
-          break
-        }
-        case 'delete':
-          if (
-            !(await ask({
-              title: `Delete pattern ${number}?`,
-              text: 'It leaves the machine on the next load; the patterns after it move down a number.',
-              ok: 'Delete',
-            }))
-          )
-            break
-          {
-            // the canvas follows its pattern to its new number; if its own is gone, the first
-            const was = o.editing()
-            o.setEditing(was === null ? null : numberAfterDelete(was, number))
-            saveDraft(b!, deletePattern(b!.model, w!.data, number).data)
-            if (was === number) showFirst(b!)
-          }
-          break
-        case 'open': {
-          const p = shown.send!.patterns[Number(btn.dataset.pattern)]
-          // already on the canvas: just go draw it
-          if (p.number === o.editing()) close()
-          else openPattern(p, b!)
-          return
-        }
-        case 'downloadMachine': {
-          const known = b!.library.memory()
-          if (known)
-            download(
-              `${b!.model.toLowerCase()}-memory-${fileStamp(known.at)}.dat`,
-              known.data,
-              'application/octet-stream',
-            )
-          break
-        }
-        case 'downloadSend':
-          if (w)
-            download(
-              `${b!.model.toLowerCase()}-memory-${w.draft ? 'draft-' : ''}${fileStamp(w.at)}.dat`,
-              w.data,
-              'application/octet-stream',
-            )
+        case 'unpick':
+          togglePick(m, id)
           break
       }
     } catch (e) {
+      serving = null
       if (!(e instanceof DOMException && e.name === 'NotFoundError'))
         s.error = e instanceof Error ? e.message : String(e)
     } finally {
@@ -718,14 +526,50 @@ export function createMachinePage(o: MachinePageOptions) {
   }
 
   body.addEventListener('click', (e) => {
-    const preview = (e.target as HTMLElement).closest<HTMLCanvasElement>('canvas[data-act-open]')
-    if (preview) {
-      act('open', preview)
+    const t = e.target as HTMLElement
+    const btn = t.closest<HTMLButtonElement>('button[data-act]')
+    if (btn) {
+      if (!btn.disabled) act(btn.dataset.act!, btn)
       return
     }
-    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]')
-    if (btn && !btn.disabled) act(btn.dataset.act!, btn)
+    const row = t.closest<HTMLElement>('[data-pick]')
+    if (row && machine && !link(machine).load) {
+      togglePick(machine, row.dataset.pick!)
+      render()
+    }
   })
+
+  // the picked patterns' order: drag a card onto another's place
+  let dragFrom: number | null = null
+  body.addEventListener('dragstart', (e) => {
+    const li = (e.target as HTMLElement).closest<HTMLElement>('.sendList [data-index]')
+    if (!li) return
+    dragFrom = Number(li.dataset.index)
+    li.classList.add('dragSource')
+    e.dataTransfer!.effectAllowed = 'move'
+    e.dataTransfer!.setData('text/plain', String(dragFrom))
+  })
+  body.addEventListener('dragover', (e) => {
+    if (dragFrom === null || !(e.target as HTMLElement).closest('.sendList [data-index]')) return
+    e.preventDefault()
+    e.dataTransfer!.dropEffect = 'move'
+  })
+  body.addEventListener('drop', (e) => {
+    const li = (e.target as HTMLElement).closest<HTMLElement>('.sendList [data-index]')
+    if (dragFrom === null || !li || !machine) return
+    e.preventDefault()
+    const ids = picked(machine).map((i) => i.id)
+    const [moved] = ids.splice(dragFrom, 1)
+    ids.splice(Number(li.dataset.index), 0, moved)
+    setPicked(machine, ids)
+    dragFrom = null
+    render()
+  })
+  body.addEventListener('dragend', () => {
+    dragFrom = null
+    body.querySelector('.dragSource')?.classList.remove('dragSource')
+  })
+
   // toggle doesn't bubble: listen on the way down
   body.addEventListener(
     'toggle',
@@ -742,7 +586,7 @@ export function createMachinePage(o: MachinePageOptions) {
     render()
   }
 
-  /** Closing does not stop a pull or a load: the machine may already be at it. */
+  /** Closing does not stop a load: the machine may already be at it. */
   const close = () => {
     if (o.modal.hidden) return
     o.modal.hidden = true
@@ -757,19 +601,11 @@ export function createMachinePage(o: MachinePageOptions) {
     messageEl.title = text
   }
 
-  /** The app synced the canvas into the draft (or couldn't). */
-  const synced = (m: Machine, error: string | null) => {
-    link(m).syncError = error
-    if (m === machine) refresh()
-  }
-
   return {
     open,
     close,
     refresh,
-    synced,
     message,
-    showFirst,
     get isOpen() {
       return !o.modal.hidden
     },

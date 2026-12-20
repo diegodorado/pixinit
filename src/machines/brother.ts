@@ -1,12 +1,9 @@
 import { BROTHER_SERIAL, WebSerialLink } from '../serial.ts'
 import { FloppyEmulator } from './brother/fdd.ts'
 import { GUIDES, type ModelGuide } from './brother/guide.ts'
-import { MachineLibrary, type KeyValue, type SavedMemory } from './brother/library.ts'
 import { buildTracks, fromSlots, verifyTracks } from './brother/pattern.ts'
 import { inspectMemory } from './brother/inspect.ts'
-import { readYarns, writeYarns } from './brother/yarns.ts'
-import { MODELS, Track, isPageModel, type Model } from './brother/track.ts'
-import { DEFAULT_ASPECT } from '../pattern.ts'
+import { MODELS, Track, type Model } from './brother/track.ts'
 import type { KnitPattern, Machine, StatusFn } from './types.ts'
 
 export { MODELS as BROTHER_MODELS }
@@ -25,17 +22,11 @@ export type BrotherEvent =
   | { type: 'loaded'; track: number; tracks: number }
   | { type: 'wrongModel' }
   | { type: 'error'; message: string }
-  /** Waiting for the machine to save its memory (552). */
-  | { type: 'pulling' }
-  /** The machine is saving: sectors received so far. */
-  | { type: 'receiving'; sent: number; total: number }
-  /** The machine's memory arrived (and is kept, see MachineLibrary). */
-  | { type: 'pulled'; memory: SavedMemory }
-  | { type: 'pullCancelled' }
 
 /**
  * Brother KH-9xx: we emulate the FB-100 floppy drive at 9600 baud; the knitting machine
- * pulls the pattern when you run its "load from disk" command.
+ * pulls the pattern when you run its "load from disk" command. Only sending here: saving the
+ * machine's memory (552) is for the command line (yarn brother:pull).
  */
 export class Brother implements Machine {
   readonly id: string
@@ -46,27 +37,15 @@ export class Brother implements Machine {
   private link: WebSerialLink | null = null
   private fdd: FloppyEmulator | null = null
   private listeners = new Set<(e: BrotherEvent) => void>()
-  readonly library: MachineLibrary
-  /** Tracks served since the last send. */
-  private tracks: Track[] = []
-  /** Serving a memory image from the Memory panel (its draft is cleared once loaded). */
-  private servingMemory = false
-  private pulling = false
 
   constructor(
     private status: StatusFn,
     readonly model: Model,
-    storage?: KeyValue,
   ) {
     this.id = `brother-${model.toLowerCase()}`
     this.name = `Brother ${model}`
     this.shortName = model.replace('KH-', '')
     this.guide = GUIDES[model]
-    this.library = new MachineLibrary(model, storage)
-  }
-
-  get isPulling() {
-    return this.pulling
   }
 
   get connected() {
@@ -97,31 +76,15 @@ export class Brother implements Machine {
       },
       trackLoaded: (track) => {
         const n = this.fdd?.tracks.length ?? 0
-        // the whole memory came from us (page models only add a pattern to theirs)
-        if (!isPageModel(this.model) && this.tracks[track - 1]) {
-          this.library.saveMemory(this.tracks[track - 1].data, 'loaded')
-          if (this.servingMemory) this.library.clearDraft()
-        }
         this.status(track < n ? `Track ${track} loaded, load track ${track + 1} next` : `Track ${track} loaded`)
         this.emit({ type: 'loaded', track, tracks: n })
       },
-      receiving: (_track, sent, total) => {
-        if (this.pulling) this.emit({ type: 'receiving', sent, total })
-      },
-      trackReceived: (data) => {
-        const memory = this.library.saveMemory(data, 'pulled')
-        // the yarns noted in the memory win over what this browser remembers (or doesn't)
-        const patterns = inspectMemory(this.model, data).patterns.filter((p) => p.stitches.length)
-        const yarns = readYarns(this.model, data, patterns)
-        for (const p of patterns) {
-          const y = yarns.get(p.number)
-          if (y) this.library.rememberPattern(p, y, y.track, y.tracks)
-        }
-        // the machine's memory is what's true now: changes not loaded are dropped (the app asks first)
-        this.library.clearDraft()
-        this.endPull()
-        this.status(`Memory received from the ${this.model} (${data.length} bytes)`)
-        this.emit({ type: 'pulled', memory })
+      // the machine saving to us (552): not here, it's for the command line
+      trackReceived: () => {
+        this.status(
+          'The machine saved its memory here: pulling is done from the command line (yarn brother:pull)',
+          'warn',
+        )
       },
       wrongModel: () => {
         this.status('Wrong model selected: pick the right machine and send again', 'error')
@@ -139,8 +102,8 @@ export class Brother implements Machine {
   }
 
   /**
-   * Serve a whole memory image (the Memory panel's, with several patterns) as track 1. Checked
-   * first: a memory with problems is not served.
+   * Serve a whole memory image (several patterns, see compose.ts) as track 1. Checked first: a
+   * memory with problems is not served.
    */
   loadMemory(data: Uint8Array) {
     if (!this.fdd) throw new Error('Not connected')
@@ -148,45 +111,12 @@ export class Brother implements Machine {
     const problems = [...r.problems, ...r.patterns.flatMap((p) => p.problems.map((x) => `${p.number}: ${x}`))]
     if (problems.length) throw new Error(`Memory check failed: ${problems.join('; ')}`)
     const track = new Track(this.model, data)
-    this.endPull()
     this.fdd.load([track])
-    this.tracks = [track]
-    this.servingMemory = true
     this.status(`Memory ready (${r.patterns.length} patterns, checked). Now load track 1 on the machine`)
     this.emit({ type: 'memoryReady', patterns: r.patterns.length })
   }
 
-  /**
-   * Get ready for the machine to save its memory to us (it runs 552 on its keypad). The tracks
-   * sent before are dropped: the "disc" looks blank, and nothing the machine asks is refused.
-   */
-  pull() {
-    if (!this.fdd) throw new Error('Not connected')
-    this.fdd.load([])
-    this.tracks = []
-    this.fdd.blankDisk = true
-    this.fdd.detectWrongModel = false
-    this.pulling = true
-    this.status(`Waiting for the ${this.model} to save its memory`)
-    this.emit({ type: 'pulling' })
-  }
-
-  cancelPull() {
-    if (!this.pulling) return
-    this.endPull()
-    this.emit({ type: 'pullCancelled' })
-  }
-
-  private endPull() {
-    this.pulling = false
-    if (this.fdd) {
-      this.fdd.blankDisk = false
-      this.fdd.detectWrongModel = true
-    }
-  }
-
   async disconnect() {
-    this.pulling = false
     this.fdd?.stop()
     await this.link?.disconnect()
     this.fdd = null
@@ -197,30 +127,10 @@ export class Brother implements Machine {
   async send(p: KnitPattern) {
     if (!this.fdd) throw new Error('Not connected')
     const pattern = fromSlots(p.width, p.height, p.indexes, p.colors)
-    const built = buildTracks(this.model, pattern)
-    if (p.threads) {
-      this.library.rememberSent(built, {
-        threads: p.threads,
-        colors: p.colors,
-        aspect: p.aspect ?? DEFAULT_ASPECT,
-        width: p.width,
-        height: p.height,
-      })
-    }
-    // the yarns go in each track too, as in a memory loaded from the Machine page
-    const tracks = built.map((t) => {
-      const stored = inspectMemory(this.model, t.data).patterns
-      return new Track(
-        this.model,
-        writeYarns(this.model, t.data, stored, (q) => this.library.metaFor(q)),
-      )
-    })
+    const tracks = buildTracks(this.model, pattern)
     // read every track back, as served, before the machine can ask for it
     verifyTracks(tracks, pattern)
-    this.endPull()
     this.fdd.load(tracks)
-    this.tracks = tracks
-    this.servingMemory = false
     const n = tracks.length
     const how = p.colors === 2 ? '2 colors, single bed' : `${p.colors} colors, double bed, ${p.colors} passes per row`
     this.status(`Ready (${how}): ${n} track${n > 1 ? 's' : ''}, checked. Now load track 1 on the machine`)
