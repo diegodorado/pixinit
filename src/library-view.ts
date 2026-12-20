@@ -13,7 +13,7 @@ export interface LibraryViewHost {
   library: Library
   /** The pattern on the canvas (null: a new one not kept yet). */
   current(): string | null
-  /** Open a pattern on the canvas (a featured one as a copy of your own) and go draw. */
+  /** Open a pattern on the canvas and go draw. */
   edit(id: string): void
   /** Your pattern `id` was deleted. */
   deleted(id: string): void
@@ -45,6 +45,7 @@ export function createLibraryView(host: LibraryViewHost) {
   const duplicateBtn = modal.querySelector<HTMLButtonElement>('#libDuplicateBtn')!
   const deleteBtn = modal.querySelector<HTMLButtonElement>('#libDeleteBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#libCloseBtn')!
+  const empty = modal.querySelector<HTMLElement>('#libEmpty')!
   let knit: KnitRenderer | null = null
 
   let selected: string | null = null
@@ -55,11 +56,11 @@ export function createLibraryView(host: LibraryViewHost) {
 
   const item = () => library.get(selected)
 
-  // yours can be renamed in place; a featured one can't (Duplicate makes it yours)
+  // renamed in place
   const name = nameField(nameEl, {
     get: () => item()?.name ?? '',
     set: (n) => selected && library.rename(selected, n),
-    editable: () => !!item() && !item()!.featured,
+    editable: () => !!item(),
   })
 
   const draw = () => {
@@ -83,27 +84,26 @@ export function createLibraryView(host: LibraryViewHost) {
     draw()
   }
 
-  /** The bar: name, size, yarns; the actions a featured pattern can't take, off. */
+  /** The bar: name, size, yarns. */
   const showInfo = () => {
     const it = item()
     name.refresh()
-    nameEl.title = it?.featured ? 'A featured pattern: Duplicate makes it yours' : 'Rename it'
+    nameEl.title = 'Rename it'
+    empty.hidden = !!it
     if (!it) {
       factsEl.innerHTML = ''
       return
     }
     const { width, height, aspect, colors, threads } = it.state
-    factsEl.innerHTML = `${it.featured ? '<span class="badge">featured</span>' : ''}
-      ${it.id === host.current() ? '<span class="badge canvas">on the canvas</span>' : ''}
+    factsEl.innerHTML = `${it.id === host.current() ? '<span class="badge canvas">on the canvas</span>' : ''}
       <b>${width}×${height}</b> <span class="dim">@${aspect}</span>
       ${threads
         .slice(0, colors)
         .map((t) => `<i class="dot" style="background:${t}" title="${t}"></i>`)
         .join('')}`
-    deleteBtn.disabled = !!it.featured
   }
 
-  // ---- the strip: a thumbnail per pattern, yours then the featured ones ----
+  // ---- the strip: a thumbnail per pattern, newest first ----
 
   /** Thumbnails drawn, by id and last change. */
   const thumbs = new Map<string, { updated: number; canvas: HTMLCanvasElement }>()
@@ -125,8 +125,8 @@ export function createLibraryView(host: LibraryViewHost) {
     const items = library.items
     strip.innerHTML = items
       .map(
-        (it, i) =>
-          `${it.featured && !items[i - 1]?.featured ? '<span class="stripSep" title="Featured">Featured</span>' : ''}<button class="thumb${it.id === selected ? ' on' : ''}" data-id="${esc(it.id)}" title="${esc(it.name)}"><span class="pic"></span><span class="name">${esc(it.name)}</span></button>`,
+        (it) =>
+          `<button class="thumb${it.id === selected ? ' on' : ''}" data-id="${esc(it.id)}" title="${esc(it.name)}"><span class="pic"></span><span class="name">${esc(it.name)}</span></button>`,
       )
       .join('')
     strip.querySelectorAll<HTMLElement>('.thumb').forEach((b, i) => b.querySelector('.pic')!.append(thumbOf(items[i])))
@@ -146,7 +146,7 @@ export function createLibraryView(host: LibraryViewHost) {
     showSelected()
     if (changed) fit()
     else draw()
-    editBtn.disabled = duplicateBtn.disabled = !it
+    editBtn.disabled = duplicateBtn.disabled = deleteBtn.disabled = !it
   }
 
   /** Move along the strip. */
@@ -188,7 +188,7 @@ export function createLibraryView(host: LibraryViewHost) {
   })
   const remove = async () => {
     const it = item()
-    if (!it || it.featured) return
+    if (!it) return
     if (!(await ask({ title: `Delete “${it.name}”?`, text: 'It leaves the library for good.', ok: 'Delete' }))) return
     // the next one along the strip gets selected
     const items = library.items
@@ -215,7 +215,7 @@ export function createLibraryView(host: LibraryViewHost) {
     } else if (e.key === 'Enter' && selected) {
       e.preventDefault()
       host.edit(selected)
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && !item()?.featured) {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && item()) {
       e.preventDefault()
       remove()
     }

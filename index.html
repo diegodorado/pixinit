@@ -33,7 +33,7 @@
       <!-- Import and Machine open full-page views; each one's Done comes back here -->
       <button id="importViewBtn" class="act" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i><span class="label">Import</span></button>
       <input id="filepicker" type="file" accept="image/png, image/jpeg" />
-      <button id="libraryBtn" class="act" data-tooltip="Every pattern you made, and featured ones"><i class="las la-th-large"></i><span class="label">Library</span></button>
+      <button id="libraryBtn" class="act" data-tooltip="Every pattern you made"><i class="las la-th-large"></i><span class="label">Library</span></button>
       <span class="sep"></span>
       <!-- the pattern's name, renamed in place (a new one: kept in the library once something is drawn) -->
       <input id="nameField" class="nameField" aria-label="Pattern name" />
@@ -256,7 +256,7 @@
           <button id="libDeleteBtn" title="Delete it (Delete)">Delete</button>
           <button id="libCloseBtn" class="primary">Done</button>
         </header>
-        <div class="libStage"><canvas id="libPreview"></canvas><span id="libZoom" class="zoom"></span></div>
+        <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
         <div id="libStrip" class="libStrip"></div>
       </div>
     </div>

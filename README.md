@@ -6,8 +6,8 @@ Pixel pattern editor with a knitted preview (GLSL shader) that sends patterns to
 machines over Web Serial (Chrome only).
 
 Every pattern you draw or import is kept in a library in the browser (IndexedDB, `src/library.ts`),
-with no machine numbers: just the pattern, its yarns and its stitch ratio. A few featured patterns
-come with the app (`src/featured.ts`). The Machine view picks from the library what to send.
+with no machine numbers: just the pattern, its yarns and its stitch ratio. The Machine view picks
+from the library what to send.
 
 Supported machines, picked in the Machine view:
 

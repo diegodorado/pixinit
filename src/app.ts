@@ -628,10 +628,9 @@ const keepInLibrary = () => {
   updatePatternInfo()
 }
 
-/** Open a library pattern on the canvas (a featured one as a copy of your own), one undo step. */
+/** Open a library pattern on the canvas, one undo step. */
 const openFromLibrary = (id: string) => {
-  let item = library.get(id)
-  if (item?.featured) item = library.duplicate(id)
+  const item = library.get(id)
   if (!item) return
   if (item.id !== current) {
     checkpoint()
@@ -714,15 +713,11 @@ const tryLoadState = async () => {
     if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(null, '', plainUrl())
     const own = library.get(current)
     const mine =
-      own && !own.featured && (await encodeState(own.state)) === text
+      own && (await encodeState(own.state)) === text
         ? own
-        : (
-            await Promise.all(
-              library.items
-                .filter((i) => !i.featured)
-                .map(async (i) => ((await encodeState(i.state)) === text ? i : null)),
-            )
-          ).find((i) => i !== null)
+        : (await Promise.all(library.items.map(async (i) => ((await encodeState(i.state)) === text ? i : null)))).find(
+            (i) => i !== null,
+          )
     applyState(state)
     if (mine) setCurrent(mine.id)
     else if (state.cells.some((c) => c !== 0)) setCurrent(library.add(state, 'Shared pattern').id)
@@ -736,7 +731,7 @@ const tryLoadState = async () => {
 /** The pattern on the canvas last time back on it (or a new one, if it's gone). */
 const loadKept = () => {
   const item = library.get(current)
-  if (item && !item.featured) applyState(item.state)
+  if (item) applyState(item.state)
   else setCurrent(null)
 }
 
@@ -760,7 +755,7 @@ const splash = createSplash({
     setView('library')
   },
   libraryPicture: () => {
-    const newest = library.items.find((i) => !i.featured)
+    const newest = library.items[0]
     if (!newest) return null
     const image = new ImageData(newest.state.width, newest.state.height)
     toRgba(newest.state.cells, newest.state.threads, image.data)

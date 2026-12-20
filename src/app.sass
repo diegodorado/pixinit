@@ -1572,6 +1572,15 @@ $rail-width: 64px
     flex: 1
     min-height: 0
     cursor: grab
+    .libEmpty
+      position: absolute
+      inset: 0
+      margin: 0
+      display: grid
+      place-items: center
+      opacity: 0.6
+      &[hidden]
+        display: none
     &.panning
       cursor: grabbing
     canvas
@@ -1596,15 +1605,6 @@ $rail-width: 64px
     border-top: 1px solid #333
     overflow-x: auto
     scrollbar-width: none
-    .stripSep
-      flex: none
-      writing-mode: vertical-rl
-      transform: rotate(180deg)
-      text-align: center
-      padding: 0 2px 0 6px
-      border-right: 1px solid #333
-      font-size: 12px
-      opacity: 0.6
     .thumb
       flex: none
       width: 96px

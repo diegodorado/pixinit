@@ -1,8 +1,7 @@
 // The pattern library: every pattern drawn or imported, kept in this browser (IndexedDB), no
-// machine numbers: a pattern and its properties. The featured ones come with the app, read-only.
+// machine numbers: a pattern and its properties.
 // Reads are synchronous from memory once loaded; writes go to the database in the background.
-import { FEATURED } from './featured.ts'
-import { decodeState, type PatternState } from './pattern.ts'
+import type { PatternState } from './pattern.ts'
 
 export interface LibraryItem {
   id: string
@@ -11,8 +10,6 @@ export interface LibraryItem {
   created: number
   updated: number
   state: PatternState
-  /** Comes with the app: shown to everyone, never changed (editing it makes a copy). */
-  featured?: boolean
 }
 
 const DB_NAME = 'pixinit'
@@ -37,22 +34,11 @@ const copyState = (s: PatternState): PatternState => ({ ...s, cells: s.cells.sli
 export class Library {
   /** Yours, newest first. */
   private own: LibraryItem[] = []
-  private featuredItems: LibraryItem[] = []
   private db: IDBDatabase | null = null
   private listeners = new Set<() => void>()
 
-  /** Read what this browser keeps (and decode the featured ones); without a database, in memory only. */
+  /** Read what this browser keeps; without a database, in memory only. */
   async load(): Promise<void> {
-    this.featuredItems = await Promise.all(
-      FEATURED.map(async (f) => ({
-        id: f.id,
-        name: f.name,
-        created: 0,
-        updated: 0,
-        state: await decodeState(f.state),
-        featured: true,
-      })),
-    )
     try {
       this.db = await openDb()
       const all = await request(this.db.transaction(STORE).objectStore(STORE).getAll())
@@ -63,9 +49,9 @@ export class Library {
     this.changed()
   }
 
-  /** Yours, newest first, then the featured ones. */
+  /** Yours, newest first. */
   get items(): LibraryItem[] {
-    return [...this.own, ...this.featuredItems]
+    return [...this.own]
   }
 
   /** Whether you have patterns of your own. */
@@ -149,11 +135,11 @@ export class Library {
     this.changed()
   }
 
-  /** A copy of any pattern (a featured one included) as yours, the newest. */
+  /** A copy of a pattern, the newest. */
   duplicate(id: string): LibraryItem | undefined {
     const from = this.get(id)
     if (!from) return undefined
-    return this.add(from.state, from.featured ? from.name : `${from.name} copy`)
+    return this.add(from.state, `${from.name} copy`)
   }
 
   remove(id: string): void {

@@ -268,7 +268,7 @@ export function createMachinePage(o: MachinePageOptions) {
       } else if (at === 0) state = `<span class="badge number">✓</span>`
       return `<li class="libRow${at >= 0 ? ' on' : ''}${off ? ' off' : ''}" data-pick="${esc(it.id)}" title="${esc(off || (at >= 0 ? 'Click to take it out' : 'Click to send it'))}">
         <canvas data-id="${esc(it.id)}" data-size="${ROW_PREVIEW}"></canvas>
-        <span class="what"><b>${esc(it.name)}</b><span>${width} × ${height} · ${plural(colors, 'color')}${it.featured ? ' · featured' : ''}${it.id === o.current() ? ' · on the canvas' : ''}</span></span>
+        <span class="what"><b>${esc(it.name)}</b><span>${width} × ${height} · ${plural(colors, 'color')}${it.id === o.current() ? ' · on the canvas' : ''}</span></span>
         ${state}</li>`
     })
     const hint = brother
