@@ -314,7 +314,11 @@ const importImage = (src: string, name: string, done?: () => void) => {
     importDialog.detect()
   }
   img.onload = () => {
-    checkpoint()
+    // the first picture of this visit: the canvas before it, for Cancel
+    if (!importedImage) checkpoint()
+    // a file: the camera goes off
+    camera.stop()
+    updateCameraBar()
     // the canvas's pattern is kept until Done says whether the picture replaces it or is a new one
     importedImage = null
     importName = name.replace(/\.[^.]+$/, '') || null
@@ -368,7 +372,11 @@ const stopCountdown = () => {
 
 const updateCameraBar = () => {
   cameraBar.hidden = !camera.isOn
-  $('importTitle').textContent = camera.isOn ? 'Camera' : 'Import'
+  const source = camera.isOn ? 'camera' : 'file'
+  const toggle = $('pictureSource').querySelector<HTMLElement>('.toggle')!
+  toggle.dataset.on = source
+  for (const b of toggle.querySelectorAll<HTMLElement>('button'))
+    b.classList.toggle('selected', b.dataset.source === source)
   importDialog.el.querySelector('.dialog')!.classList.toggle('live', camera.isOn && camera.live)
   cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Retake'
   cameraSnapBtn.querySelector('i')!.className = `las ${camera.live ? 'la-camera' : 'la-redo-alt'}`
@@ -428,7 +436,7 @@ const openCamera = async (deviceId?: string) => {
   }
   // another camera: the same import, a new picture
   if (!deviceId || importedImage?.image !== camera.canvas) {
-    checkpoint()
+    if (!importedImage) checkpoint()
     importName = 'Camera'
     importedImage = {
       image: camera.canvas,
@@ -883,7 +891,10 @@ const splash = createSplash({
     setView('draw')
   },
   // the splash stays until the import view opens (cancelling the picker comes back to it)
-  photo: () => filepicker.click(),
+  photo: () => {
+    leaveSplash()
+    setView('picture')
+  },
   library: () => {
     leaveSplash()
     setView('library')
@@ -1364,7 +1375,7 @@ const importDialog = createImportDialog({
     return importedImage
   },
   opened: () => {
-    if (view !== 'import') setView('import')
+    if (view !== 'picture') setView('picture')
     // started from the splash's photo: it stays until the import is up
     if (splash.isOpen) {
       splash.hide()
@@ -1376,7 +1387,7 @@ const importDialog = createImportDialog({
     stopCountdown()
     camera.stop()
     updateCameraBar()
-    viewClosed('import')
+    viewClosed('picture')
   },
   showPattern: () => showPattern(),
   setColors: (n) => setColors(n),
@@ -1388,8 +1399,8 @@ const importDialog = createImportDialog({
 
 // ---- views: drawing, and full-page views over it, opened from the right toolbar ----
 
-type ViewId = 'draw' | 'import' | 'library' | 'machine' | 'yarns' | 'play'
-const VIEWS: ViewId[] = ['draw', 'import', 'library', 'machine', 'yarns', 'play']
+type ViewId = 'draw' | 'picture' | 'library' | 'machine' | 'yarns' | 'play'
+const VIEWS: ViewId[] = ['draw', 'picture', 'library', 'machine', 'yarns', 'play']
 let view: ViewId = 'draw'
 
 /** Home: the library (read only); drawing is a view of its own, opened with Edit, New or Import. */
@@ -1401,12 +1412,14 @@ const viewFromUrl = (): ViewId => {
   const v = new URLSearchParams(location.search).get('view')
   // send and memory were the machine page's two tabs
   if (v === 'send' || v === 'memory') return 'machine'
+  // the picture view was Import
+  if (v === 'import') return 'picture'
   return v && VIEWS.includes(v as ViewId) ? (v as ViewId) : HOME
 }
 
 /** The toolbar button of the open view lit; the machine's two views share the plug. */
 const updateViewButtons = () => {
-  importViewBtn.classList.toggle('open', view === 'import')
+  importViewBtn.classList.toggle('open', view === 'picture')
   serialBtn.classList.toggle('open', view === 'machine')
   $('yarnsBtn').classList.toggle('open', view === 'yarns')
   $('playBtn').classList.toggle('open', view === 'play')
@@ -1429,14 +1442,13 @@ const writeViewUrl = (push: boolean) => {
  * the file picker instead).
  */
 const setView = (next: ViewId, push = true, yarn: string | null = null) => {
-  if (next === 'import' && !importedImage && !importDialog.isOpen) next = 'draw'
   if (next === view) return
   const prev = view
   // a view opened from home or from drawing goes back there
   if ((prev === 'library' || prev === 'draw') && next !== 'library' && next !== 'draw') returnTo = prev
   // set first: closing the old view reports back, and must not switch again
   view = next
-  if (prev === 'import') {
+  if (prev === 'picture' && importedImage) {
     // left for another view: the picture is kept as a new pattern (nothing is replaced unasked)
     finishImport()
   }
@@ -1445,7 +1457,8 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   if (prev === 'yarns') yarnsPage.close()
   if (prev === 'play') playView.close()
   closeThreadPicker()
-  if (next === 'import' && !importDialog.isOpen) importDialog.open(false)
+  // no picture yet: it asks where from
+  if (next === 'picture' && !importDialog.isOpen) importedImage ? importDialog.open(false) : importDialog.openEmpty()
   if (next === 'machine') machinePage.open(machine)
   if (next === 'library') libraryView.open()
   if (next === 'yarns') yarnsPage.open(yarn)
@@ -1488,8 +1501,11 @@ const finishImport = () => {
 
 /** Take back the import (or the change that opened the dialog). */
 const cancelImport = () => {
+  // nothing picked: nothing to take back
+  const picked = importedImage !== null
+  importedImage = null
   importDialog.close()
-  const before = undoHistory.drop()
+  const before = picked ? undoHistory.drop() : null
   if (before) restore(before)
   updateHistoryUI()
 }
@@ -1809,8 +1825,13 @@ const init = () => {
   $('homeYarnsBtn').addEventListener('click', () => setView('yarns'))
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
   // always a new picture: pick it, then its import view
-  importViewBtn.addEventListener('click', () => filepicker.click())
-  $('cameraBtn').addEventListener('click', () => openCamera())
+  importViewBtn.addEventListener('click', () => setView('picture'))
+  // where the picture comes from: the header's File | Camera, or the empty view's two choices
+  importDialog.el.addEventListener('click', (e) => {
+    const source = (e.target as HTMLElement).closest<HTMLElement>('[data-source]')?.dataset.source
+    if (source === 'file') filepicker.click()
+    else if (source === 'camera' && !camera.isOn) openCamera()
+  })
   cameraSnapBtn.addEventListener('click', cameraSnap)
   cameraTimerBtn.addEventListener('click', () => {
     cameraTimer = !cameraTimer
@@ -1855,7 +1876,7 @@ const init = () => {
       if (view === 'play') return
       // the camera: Space snaps (and goes live again)
       if (
-        view === 'import' &&
+        view === 'picture' &&
         camera.isOn &&
         e.code === 'Space' &&
         !asking() &&

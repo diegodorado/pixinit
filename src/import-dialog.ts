@@ -523,6 +523,7 @@ export function createImportDialog(app: ImportHost) {
    * to the importer instead.
    */
   const openIndexed = (ix: Indexed, process: () => void) => {
+    setEmpty(false)
     app.closeThreadPicker()
     useIndexed(ix)
     setIndexed(true)
@@ -535,7 +536,19 @@ export function createImportDialog(app: ImportHost) {
     paintKnitPreview()
   }
 
+  /** No picture yet: the view asks where from (a file or the camera). */
+  const setEmpty = (empty: boolean) => importModal.querySelector('.dialog')!.classList.toggle('empty', empty)
+
+  const openEmpty = () => {
+    setIndexed(false)
+    setEmpty(true)
+    app.closeThreadPicker()
+    importModal.hidden = false
+    app.opened()
+  }
+
   const openImportDialog = (rerun = false) => {
+    setEmpty(false)
     setIndexed(false)
     app.closeThreadPicker()
     // shown first, so switching to the view doesn't open it again
@@ -742,6 +755,7 @@ export function createImportDialog(app: ImportHost) {
       return !importModal.hidden
     },
     open: openImportDialog,
+    openEmpty,
     openIndexed,
     useIndexed,
     /** Showing a picture that already is a pattern. */
