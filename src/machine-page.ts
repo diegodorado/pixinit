@@ -11,7 +11,7 @@ import { fromSlots, type Pattern } from './machines/brother/pattern.ts'
 import type { KnitPattern, Machine, StatusLevel } from './machines/types.ts'
 import type { Library, LibraryItem } from './library.ts'
 import { toRgba } from './pattern.ts'
-import { escapeHtml as esc, fileStamp } from './util.ts'
+import { escapeHtml as esc } from './util.ts'
 
 export interface MachinePageOptions {
   modal: HTMLElement
@@ -329,8 +329,7 @@ export function createMachinePage(o: MachinePageOptions) {
     const l = s.load
     if (!l) {
       return `<div class="do loadLine"><button data-act="load" class="primary" ${chosen.length && m.connected ? '' : 'disabled'}>Load into machine</button>
-        <span class="note">${m.connected ? (chosen.length ? `sends ${plural(chosen.length, 'pattern')}` : 'pick patterns first') : 'connect first'}</span>
-        ${chosen.length ? `<button data-act="download" class="quiet left">Download .dat</button>` : ''}</div>
+        <span class="note">${m.connected ? (chosen.length ? `sends ${plural(chosen.length, 'pattern')}` : 'pick patterns first') : 'connect first'}</span></div>
         ${g.loadNote ? `<p class="note">${esc(g.loadNote)}</p>` : ''}`
     }
     const first = l.loaded.includes(1)
@@ -427,14 +426,6 @@ export function createMachinePage(o: MachinePageOptions) {
 
   // ---- actions ----
 
-  const download = (name: string, data: BlobPart) => {
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }))
-    a.download = name
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }
-
   /** The memory the picked patterns make. */
   const memory = (b: Brother) => {
     const chosen = picked(b)
@@ -499,11 +490,6 @@ export function createMachinePage(o: MachinePageOptions) {
           if (!it) break
           serving = { alone: true, knit: { number: null, name: it.name, colors: it.state.colors } }
           await b!.send(knitPattern(it))
-          break
-        }
-        case 'download': {
-          const { track } = memory(b!)
-          download(`${b!.model.toLowerCase()}-memory-${fileStamp(new Date().toISOString())}.dat`, track.data)
           break
         }
         case 'stopLoad':
