@@ -102,8 +102,6 @@ export function createPlayView(host: PlayViewHost) {
   const scrub = modal.querySelector<HTMLElement>('#playScrub')!
   const scrubRange = modal.querySelector<HTMLInputElement>('#playScrubRange')!
   const scrubTime = modal.querySelector<HTMLElement>('#playScrubTime')!
-  const backBtn = modal.querySelector<HTMLButtonElement>('#playBackBtn')!
-  const fwdBtn = modal.querySelector<HTMLButtonElement>('#playFwdBtn')!
 
   let knit: KnitRenderer | null = null
   let audio: AudioContext | null = null
@@ -874,8 +872,6 @@ export function createPlayView(host: PlayViewHost) {
     showState()
   })
   scrubRange.addEventListener('input', () => stepTo(Number(scrubRange.value)))
-  backBtn.addEventListener('click', () => stepTo(at - 1))
-  fwdBtn.addEventListener('click', () => stepTo(at + 1))
   // buttons don't keep the focus: Space and Enter are the game's
   modal.addEventListener('mousedown', (e) => {
     if ((e.target as HTMLElement).closest('button')) e.preventDefault()
