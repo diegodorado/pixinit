@@ -566,26 +566,10 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   /** Shades (0 lightest) on a card's canvas, in the yarns. */
-  /**
-   * A cover knitted, always at half: finer stitches are too small on a card, and stripe it (one
-   * renderer, off the page, for them all, copied onto each card).
-   */
+  /** A cover: the screen's pixels as they are, in the yarns. */
   const paintCover = (c: HTMLCanvasElement, shades: Uint8Array) => {
-    const ctx = c.getContext('2d')!
-    const dpr = window.devicePixelRatio || 1
-    const W = Math.max(1, c.clientWidth)
-    const H = Math.max(1, c.clientHeight)
-    const { w, h } = sizeAt(WHOLE, 'half')
-    // the screen's shape, fitted on the card
-    const fit = Math.min(W / w, H / (h * aspect))
-    const box = { x: (W - w * fit) / 2, y: (H - h * aspect * fit) / 2, w: w * fit, h: h * aspect * fit }
-    coverKnit ??= new KnitRenderer(document.createElement('canvas'))
-    coverKnit.draw(imageOf(shades, WHOLE, w, h).image, W, H, box, dpr)
-    c.width = coverKnit.canvas.width
-    c.height = coverKnit.canvas.height
-    ctx.drawImage(coverKnit.canvas, 0, 0)
+    c.getContext('2d')!.putImageData(imageOf(shades, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
   }
-  let coverKnit: KnitRenderer | null = null
 
   /** Your games, kept in the browser: after the card that opens one, newest first. */
   const renderYours = async () => {
