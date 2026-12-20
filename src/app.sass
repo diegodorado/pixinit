@@ -2272,10 +2272,9 @@ input.nameField
     background: #fafafa
     color: #111
 
-// the camera live: only the knitted preview, as large as it goes; the settings come with the still
-.modal .dialog.import.live
-  .importBody > .controls, #importDoneBtn
-    display: none
+// the camera live: every setting works on it; Import takes a still (Snap) first
+.modal .dialog.import.live #importDoneBtn
+  display: none
 .modal .dialog.import .preview
   position: relative
 .modal .dialog.import .cameraCount

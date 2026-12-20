@@ -373,7 +373,7 @@ const updateCameraBar = () => {
   cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Retake'
   cameraSnapBtn.querySelector('i')!.className = `las ${camera.live ? 'la-camera' : 'la-redo-alt'}`
   cameraSnapBtn.title = camera.live
-    ? `Keep this frame${cameraTimer ? ` in ${CAMERA_TIMER_S} seconds` : ''}, then adjust it (Space)`
+    ? `Keep this frame${cameraTimer ? ` in ${CAMERA_TIMER_S} seconds` : ''}, to adjust and import (Space)`
     : 'Back to the live camera (Space)'
   cameraSnapBtn.classList.toggle('primary', camera.live)
   cameraTimerBtn.hidden = !camera.live
