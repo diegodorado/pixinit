@@ -1925,3 +1925,29 @@ input.nameField
     text-overflow: ellipsis
   .playNote
     flex-shrink: 2
+
+// the screen's pixels as they are (the Pixels resolution)
+.modal .dialog.play
+  .playStage > canvas.pixels
+    position: absolute
+    inset: auto
+    image-rendering: pixelated
+    &[hidden]
+      display: none
+  .playStage > canvas[hidden]
+    display: none
+  #playSoundBtn
+    width: 36px
+    padding: 0
+    font-size: 18px
+    &.off
+      opacity: 0.6
+  // your own game: a card like the others, an icon for its cover
+  .playPicker .game.own button.play
+    border-style: dashed
+    .pic
+      display: grid
+      place-items: center
+      aspect-ratio: 160 / 144
+      font-size: 48px
+      opacity: 0.6

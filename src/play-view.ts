@@ -25,6 +25,21 @@ const FPS = 60
 const MARGIN = 24
 const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
 const PALETTE_KEY = 'pixinit.play.palette'
+const RES_KEY = 'pixinit.play.res'
+const SOUND_KEY = 'pixinit.play.sound'
+
+/**
+ * How the screen is shown: its pixels as they are, or knitted with every pixel (`aspect` stitches
+ * across per pixel), at the needle bed's width, or at half of every pixel.
+ */
+type Res = 'pixels' | 'every' | 'bed' | 'half'
+const RESES: Res[] = ['pixels', 'every', 'bed', 'half']
+const RES_INFO: Record<Res, string> = {
+  pixels: 'The screen as it is: square pixels, not knitted',
+  every: 'Knitted, every pixel: 3 stitches across for 2 pixels',
+  bed: 'Knitted as wide as the needle bed',
+  half: 'Knitted coarse: half the stitches of every pixel',
+}
 
 const KEYS: Record<string, Button> = {
   ArrowUp: 'up',
@@ -65,7 +80,9 @@ export function createPlayView(host: PlayViewHost) {
   const paletteMenu = modal.querySelector<HTMLElement>('#playPaletteMenu')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
-  const romBtn = modal.querySelector<HTMLButtonElement>('#playRomBtn')!
+  const pixelsCanvas = modal.querySelector<HTMLCanvasElement>('#playPixels')!
+  const resEl = modal.querySelector<HTMLElement>('#playRes')!
+  const soundBtn = modal.querySelector<HTMLButtonElement>('#playSoundBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
   const captureBtn = modal.querySelector<HTMLButtonElement>('#playCaptureBtn')!
@@ -113,6 +130,8 @@ export function createPlayView(host: PlayViewHost) {
   let slotOf = [0, 1, 2, 3]
 
   let palette = paletteById(localStorage.getItem(PALETTE_KEY))
+  let res: Res = RESES.find((r) => r === localStorage.getItem(RES_KEY)) ?? 'every'
+  let sound = localStorage.getItem(SOUND_KEY) !== 'off'
 
   /** The shades' yarns: the palette's, or the canvas pattern's (the lightest for the lightest). */
   const readYarns = () => {
@@ -186,14 +205,43 @@ export function createPlayView(host: PlayViewHost) {
 
   const shown = () => (frames.length ? (paused ? frames[at] : frames[frames.length - 1]) : null)
 
+  /** Stitches across the whole screen is knitted in, at a resolution (`pixels`: every pixel). */
+  const stitchesAcross = (r: Res) => {
+    const every = losslessWidth(SCREEN_W, aspect)
+    return r === 'bed' ? Math.min(MAX_WIDTH, every) : r === 'half' ? Math.round(every / 2) : every
+  }
+
+  /** The screen's pixels as they are, square, fitted on the stage; where they went. */
+  const drawPixels = (frame: Uint8Array) => {
+    const W = stage.clientWidth
+    const H = stage.clientHeight
+    if (!W || !H) return null
+    const fit = Math.min((W - 2 * MARGIN) / SCREEN_W, (H - 2 * MARGIN) / SCREEN_H)
+    const box = { x: (W - SCREEN_W * fit) / 2, y: (H - SCREEN_H * fit) / 2, w: SCREEN_W * fit, h: SCREEN_H * fit }
+    pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
+    Object.assign(pixelsCanvas.style, {
+      left: `${box.x}px`,
+      top: `${box.y}px`,
+      width: `${box.w}px`,
+      height: `${box.h}px`,
+    })
+    return box
+  }
+
   const draw = () => {
     dirty = false
     const frame = shown()
     if (modal.hidden || !frame) return
-    knit ??= new KnitRenderer(canvas)
-    // the whole screen, every pixel
-    const { image } = imageOf(frame, WHOLE, losslessWidth(SCREEN_W, aspect), SCREEN_H)
-    frameBox = drawFitted(knit, stage, image, MARGIN) ?? frameBox
+    pixelsCanvas.hidden = res !== 'pixels'
+    canvas.hidden = res === 'pixels'
+    if (res === 'pixels') frameBox = drawPixels(frame) ?? frameBox
+    else {
+      knit ??= new KnitRenderer(canvas)
+      // the whole screen, its rows following its width (the screen's shape)
+      const w = stitchesAcross(res)
+      const { image } = imageOf(frame, WHOLE, w, rowsFor(WHOLE, w, aspect))
+      frameBox = drawFitted(knit, stage, image, MARGIN) ?? frameBox
+    }
     if (capturing) {
       placeCrop()
       drawCapture(frame)
@@ -233,10 +281,14 @@ export function createPlayView(host: PlayViewHost) {
     draw()
   }
 
-  /** A new crop: the width that keeps every pixel, if the needles allow. */
+  /** The crop's width as played: as many stitches per pixel as the resolution, if the needles allow. */
+  const playedWidth = () =>
+    clamp(Math.round((crop.w * stitchesAcross(res === 'pixels' ? 'every' : res)) / SCREEN_W), MIN_SIZE, MAX_WIDTH)
+
+  /** A new crop: its width as played. */
   const setCrop = (c: Crop) => {
     crop = c
-    width = Math.min(MAX_WIDTH, lossless())
+    width = playedWidth()
     draw()
   }
 
@@ -246,7 +298,7 @@ export function createPlayView(host: PlayViewHost) {
     capturing = true
     capturePane.hidden = cropEl.hidden = false
     stage.classList.add('cropping')
-    width = Math.min(MAX_WIDTH, lossless())
+    width = playedWidth()
     showState()
     // the stage is narrower now
     requestAnimationFrame(draw)
@@ -330,9 +382,14 @@ export function createPlayView(host: PlayViewHost) {
   // ---- the bar and the scrubber ----
 
   const showState = () => {
-    titleEl.innerHTML = game
-      ? `${esc(game.title)} <span class="dim">by ${esc(game.author)} · <a href="${licenseUrl(game)}" target="_blank" rel="noopener">${esc(game.license)}</a></span>`
-      : esc(title)
+    titleEl.textContent = title
+    resEl.innerHTML = RESES.map((r) => {
+      const w = stitchesAcross(r)
+      const label = r === 'pixels' ? 'Pixels' : `${w}×${rowsFor(WHOLE, w, aspect)}`
+      return `<button data-res="${r}"${r === res ? ' class="selected"' : ''} title="${esc(RES_INFO[r])}">${label}</button>`
+    }).join('')
+    soundBtn.innerHTML = sound ? '<i class="las la-volume-up"></i>' : '<i class="las la-volume-mute"></i>'
+    soundBtn.classList.toggle('off', !sound)
     gamesBtn.classList.toggle('selected', !picker.hidden)
     pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Pause'
     captureBtn.disabled = !frames.length || capturing || !picker.hidden
@@ -425,7 +482,14 @@ export function createPlayView(host: PlayViewHost) {
 
   /** The cards: the cover in your yarns, what the game is, its credits, license and source. */
   const renderPicker = () => {
-    gamesEl.innerHTML = GAMES.map(
+    gamesEl.innerHTML = `<div class="game own">
+        <button class="play" data-own title="A Game Boy game of your own: .gb or .gbc">
+          <span class="pic"><i class="las la-folder-open"></i></span>
+          <b>Your own game</b>
+          <span class="by">Open a .gb or .gbc file, or drop it here</span>
+        </button>
+      </div>`
+    gamesEl.innerHTML += GAMES.map(
       (g) => `<div class="game${g.id === game?.id ? ' on' : ''}">
         <button class="play" data-id="${esc(g.id)}" title="Play ${esc(g.title)}">
           <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
@@ -436,7 +500,7 @@ export function createPlayView(host: PlayViewHost) {
         <span class="links"><a href="${licenseUrl(g)}" target="_blank" rel="noopener">${esc(g.license)}</a> · <a href="${esc(g.source)}" target="_blank" rel="noopener">Source</a></span>
       </div>`,
     ).join('')
-    gamesEl.querySelectorAll<HTMLCanvasElement>('canvas').forEach(async (c, i) => {
+    gamesEl.querySelectorAll<HTMLCanvasElement>('.game:not(.own) canvas').forEach(async (c, i) => {
       const shades = await coverOf(GAMES[i]).catch(() => null)
       if (!shades) return
       const cells = new Uint8Array(shades.length)
@@ -459,6 +523,7 @@ export function createPlayView(host: PlayViewHost) {
 
   gamesEl.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('button.play')
+    if (b?.dataset.own !== undefined) return romFile.click()
     const g = b && GAMES.find((x) => x.id === b.dataset.id)
     if (g) load(g)
   })
@@ -493,6 +558,7 @@ export function createPlayView(host: PlayViewHost) {
       pressed.clear()
       frames.length = 0
       gb = GameBoy.start(rom, audio, keepFrame)
+      gb.muted = !sound
       game = from instanceof File ? null : from
       title = game?.title ?? (romTitle(new Uint8Array(rom)) || (from as File).name.replace(/\.[^.]*$/, ''))
       picker.hidden = true
@@ -603,6 +669,11 @@ export function createPlayView(host: PlayViewHost) {
       if (!e.repeat) setPaused(!paused)
       return
     }
+    if (e.code === 'KeyM') {
+      e.preventDefault()
+      if (!e.repeat) toggleSound()
+      return
+    }
     if (e.code === 'KeyS') {
       e.preventDefault()
       if (!e.repeat && !capturing) startCapture()
@@ -628,7 +699,21 @@ export function createPlayView(host: PlayViewHost) {
   // keys let go while away
   window.addEventListener('blur', releaseAll)
 
-  romBtn.addEventListener('click', () => romFile.click())
+  resEl.addEventListener('click', (e) => {
+    const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.res as Res | undefined
+    if (!r) return
+    res = r
+    localStorage.setItem(RES_KEY, res)
+    showState()
+    draw()
+  })
+  const toggleSound = () => {
+    sound = !sound
+    localStorage.setItem(SOUND_KEY, sound ? 'on' : 'off')
+    if (gb) gb.muted = !sound
+    showState()
+  }
+  soundBtn.addEventListener('click', toggleSound)
   romFile.addEventListener('change', () => {
     const file = romFile.files?.[0]
     romFile.value = ''
