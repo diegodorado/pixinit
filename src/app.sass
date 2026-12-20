@@ -1762,12 +1762,6 @@ input.nameField
       min-width: 170px
       font-size: 14px
       opacity: 0.8
-    .facts
-      min-width: 300px
-      font-size: 14px
-      text-align: right
-      .dim
-        opacity: 0.6
 
 // the games that come with pixinit: a grid of cards over the stage (src/play-view.ts)
 .modal .dialog.play
@@ -1978,25 +1972,22 @@ input.nameField
     cursor: pointer
     height: auto
 
-// the crop, under its button: as the draw view's size pane
+// paused on a game: the capture, on the right
 .modal .dialog.play
-  #playCropBtn .dim
-    opacity: 0.6
-  #playCropBtn.open
-    background: #333
-  .cropPane
-    position: absolute
-    top: calc(100% + 8px)
-    left: 0
-    z-index: 10
+  .playCapture
+    flex: none
     width: 300px
-    padding: 12px
+    display: flex
+    flex-direction: column
+    padding: 16px
     box-sizing: border-box
-    background: #111
-    border: 1px solid #fafafa
-    white-space: normal
+    border-left: 1px solid #333
+    overflow-y: auto
     &[hidden]
       display: none
+    h3
+      margin: 0 0 12px
+      font-weight: normal
     .section
       margin: 0 0 4px
       font-size: 14px
@@ -2028,3 +2019,13 @@ input.nameField
       margin-top: 8px
       button
         height: 32px
+    .spacer
+      flex: 1
+      min-height: 16px
+    .facts
+      margin: 0 0 10px
+      font-size: 14px
+      .dim
+        opacity: 0.6
+    > button.primary
+      height: 40px

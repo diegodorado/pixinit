@@ -279,34 +279,6 @@
           <span class="spacer"></span>
           <!-- what the 4 shades are knitted in: your yarns, or a palette (src/gb-palettes.ts) -->
           <!-- how many stitches the screen is knitted in, or its pixels as they are -->
-          <!-- the crop: pixels trimmed off each side; the part kept is shown as large as it goes -->
-          <div class="anchor">
-            <button id="playCropBtn" title="Crop: the part shown, and kept by a capture"></button>
-            <div id="playCropPane" class="cropPane" hidden>
-              <div class="section">Pixels off each side</div>
-              <label class="field">
-                <span>Top</span>
-                <input data-side="top" type="range" step="1" />
-                <input data-side="top" type="number" step="1" />
-              </label>
-              <label class="field">
-                <span>Left</span>
-                <input data-side="left" type="range" step="1" />
-                <input data-side="left" type="number" step="1" />
-              </label>
-              <label class="field">
-                <span>Right</span>
-                <input data-side="right" type="range" step="1" />
-                <input data-side="right" type="number" step="1" />
-              </label>
-              <label class="field">
-                <span>Bottom</span>
-                <input data-side="bottom" type="range" step="1" />
-                <input data-side="bottom" type="number" step="1" />
-              </label>
-              <div class="row"><button id="playCropWholeBtn">Whole screen</button></div>
-            </div>
-          </div>
           <span id="playRes" class="choices" title="How the screen is shown"></span>
           <div class="anchor">
             <button id="playPaletteBtn" title="What the 4 shades are knitted in (a captured frame keeps them as its yarns)"></button>
@@ -353,15 +325,42 @@
               <p class="about">These are homebrew games, made by their authors and shared under their own licenses: each one links its license and its source. The ROMs come from <a href="https://hh.gbdev.io" target="_blank" rel="noopener">Homebrew Hub</a>. The Game Boy is <a href="https://github.com/binji/binjgb" target="_blank" rel="noopener">binjgb</a> by Ben Smith (<a href="gb/LICENSE-binjgb.txt" target="_blank" rel="noopener">MIT</a>).</p>
             </div>
           </div>
+          <!-- paused on a game: the crop (pixels off each side; the part kept is shown as large as it
+               goes, playing too), what would be kept at the resolution shown, and Add -->
+          <aside id="playCapture" class="playCapture" hidden>
+            <h3>Capture</h3>
+            <div class="section">Crop: <span id="playCropSize"></span></div>
+            <label class="field">
+              <span>Top</span>
+              <input data-side="top" type="range" step="1" />
+              <input data-side="top" type="number" step="1" />
+            </label>
+            <label class="field">
+              <span>Left</span>
+              <input data-side="left" type="range" step="1" />
+              <input data-side="left" type="number" step="1" />
+            </label>
+            <label class="field">
+              <span>Right</span>
+              <input data-side="right" type="range" step="1" />
+              <input data-side="right" type="number" step="1" />
+            </label>
+            <label class="field">
+              <span>Bottom</span>
+              <input data-side="bottom" type="range" step="1" />
+              <input data-side="bottom" type="number" step="1" />
+            </label>
+            <div class="row"><button id="playCropWholeBtn">Whole screen</button></div>
+            <span class="spacer"></span>
+            <p id="playCapFacts" class="facts"></p>
+            <button id="playCapAddBtn" class="primary" title="Enter">Add to library</button>
+          </aside>
         </div>
         <div id="playScrub" class="playScrub" hidden>
           <button id="playBackBtn" title="A frame back (←, Shift+← ten)"><i class="las la-angle-left"></i></button>
           <input id="playScrubRange" type="range" min="0" step="1" aria-label="Frame" />
           <button id="playFwdBtn" title="A frame on (→, Shift+→ ten)"><i class="las la-angle-right"></i></button>
           <span id="playScrubTime" class="time"></span>
-          <!-- the crop of the frame shown, at the resolution shown -->
-          <span id="playCapFacts" class="facts"></span>
-          <button id="playCapAddBtn" class="primary" title="Enter">Add to library</button>
         </div>
       </div>
     </div>

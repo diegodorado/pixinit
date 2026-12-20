@@ -93,9 +93,10 @@ export function createPlayView(host: PlayViewHost) {
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
   const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
+  const cropSize = modal.querySelector<HTMLElement>('#playCropSize')!
   const addBtn = modal.querySelector<HTMLButtonElement>('#playCapAddBtn')!
-  const cropBtn = modal.querySelector<HTMLButtonElement>('#playCropBtn')!
-  const cropPane = modal.querySelector<HTMLElement>('#playCropPane')!
+  /** Paused on a game: the crop's sliders, what would be kept, and Add, on the right. */
+  const cropPane = modal.querySelector<HTMLElement>('#playCapture')!
   const dialog = modal.querySelector<HTMLElement>('.dialog.play')!
   const fullBtn = modal.querySelector<HTMLButtonElement>('#playFullBtn')!
   const scrub = modal.querySelector<HTMLElement>('#playScrub')!
@@ -162,30 +163,13 @@ export function createPlayView(host: PlayViewHost) {
     paletteMenu.hidden = !open
     paletteBtn.classList.toggle('open', open)
     if (open) toggleKeys(false)
-    if (open) toggleCrop(false)
   }
 
   const toggleKeys = (open = keysPane.hidden) => {
     keysPane.hidden = !open
     keysBtn.classList.toggle('open', open)
     if (open) togglePaletteMenu(false)
-    if (open) toggleCrop(false)
   }
-
-  const toggleCrop = (open = cropPane.hidden) => {
-    cropPane.hidden = !open
-    cropBtn.classList.toggle('open', open)
-    if (open) {
-      togglePaletteMenu(false)
-      toggleKeys(false)
-    }
-  }
-  cropBtn.addEventListener('click', (e) => {
-    e.stopPropagation()
-    toggleCrop()
-  })
-  cropPane.addEventListener('click', (e) => e.stopPropagation())
-  document.addEventListener('click', () => toggleCrop(false))
   keysBtn.addEventListener('click', (e) => {
     e.stopPropagation()
     toggleKeys()
@@ -328,11 +312,9 @@ export function createPlayView(host: PlayViewHost) {
 
   const isWhole = () => crop.w === SCREEN_W && crop.h === SCREEN_H
 
-  /** The crop button (what is kept, when not all) and the sliders. */
+  /** The sliders, and how much of the screen is kept. */
   const showCrop = () => {
-    cropBtn.innerHTML = `<i class="las la-crop-alt"></i> Crop${
-      isWhole() ? '' : ` <span class="dim">${crop.w}×${crop.h}</span>`
-    }`
+    cropSize.textContent = isWhole() ? 'the whole screen' : `${crop.w} × ${crop.h} pixels`
     const t = trims()
     for (const el of cropPane.querySelectorAll<HTMLInputElement>('input[data-side]')) {
       const side = el.dataset.side as Side
@@ -384,6 +366,7 @@ export function createPlayView(host: PlayViewHost) {
     fullBtn.title = full ? 'Leave full screen (F)' : 'Full screen (F)'
     // the timeline and the capture are the game's: not over the games
     scrub.hidden = !paused || !frames.length || !picker.hidden
+    cropPane.hidden = scrub.hidden
     if (!scrub.hidden) {
       scrubRange.max = String(frames.length - 1)
       scrubRange.value = String(at)
@@ -702,15 +685,14 @@ export function createPlayView(host: PlayViewHost) {
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
     // Escape closes the menus, then the view
-    if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden || !cropPane.hidden)) {
+    if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden)) {
       e.stopPropagation()
       togglePaletteMenu(false)
       toggleKeys(false)
-      toggleCrop(false)
       return
     }
     // the crop's sliders and numbers keep their keys
-    if ((e.target as HTMLElement).closest('#playCropPane')) return
+    if ((e.target as HTMLElement).closest('#playCapture input')) return
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
     if (paused && picker.hidden && e.key === 'Enter') {
       e.preventDefault()
@@ -825,7 +807,6 @@ export function createPlayView(host: PlayViewHost) {
     if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
     togglePaletteMenu(false)
     toggleKeys(false)
-    toggleCrop(false)
     cancelAnimationFrame(raf)
     modal.hidden = true
     host.closed()
