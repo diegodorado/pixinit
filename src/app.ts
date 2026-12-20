@@ -630,6 +630,17 @@ const keepInLibrary = () => {
   updatePatternInfo()
 }
 
+/** Home: a pattern looked at is the canvas's pattern (nothing drawn, nothing kept: just shown). */
+const showFromLibrary = (id: string) => {
+  const item = library.get(id)
+  if (!item || id === current) return
+  importedImage = null
+  applyState(item.state)
+  setCurrent(id)
+  // the address follows: a reload brings back the one looked at
+  saveStateNow()
+}
+
 /** Open a library pattern on the canvas, one undo step. */
 const openFromLibrary = (id: string) => {
   const item = library.get(id)
@@ -748,8 +759,11 @@ const showSplash = () => {
 }
 
 const splash = createSplash({
-  // the pattern is already on the canvas (the one from last time, or a blank one)
-  draw: leaveSplash,
+  // the pattern is already on the canvas (the one from last time, or a blank one): draw on it
+  draw: () => {
+    leaveSplash()
+    setView('draw')
+  },
   // the splash stays until the import view opens (cancelling the picker comes back to it)
   photo: () => filepicker.click(),
   library: () => {
@@ -771,9 +785,11 @@ const start = async () => {
   if (await tryLoadState()) leaveSplash()
   else {
     loadKept()
-    if (!sessionStorage.getItem(STARTED_KEY) && view === 'draw') splash.show()
+    if (!sessionStorage.getItem(STARTED_KEY) && view === HOME) splash.show()
   }
   updatePatternInfo()
+  // home opened before the library had loaded: on the pattern now on the canvas
+  if (libraryView.isOpen) libraryView.open()
   // the Play view, opened from the address before the pattern was loaded, had the default yarns
   playView.yarnsChanged()
 }
@@ -917,7 +933,7 @@ const EXPORT_ACTIONS: Record<string, () => void> = {
 }
 
 const updateSerialBtn = () => {
-  serialBtn.dataset.tooltip = `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
+  serialBtn.title = `Machine: ${machine.name}${machine.connected ? ' (connected)' : ''}`
   machinePage.refresh()
   updateViewButtons()
 }
@@ -969,6 +985,7 @@ const onSerialClick = () => setView('machine')
 const libraryView = createLibraryView({
   library,
   current: () => current,
+  show: (id) => showFromLibrary(id),
   edit: (id) => openFromLibrary(id),
   // the pattern on the canvas was deleted: the canvas stays, as a new one (kept again if drawn on)
   deleted: (id) => {
@@ -1242,17 +1259,21 @@ type ViewId = 'draw' | 'import' | 'library' | 'machine' | 'yarns' | 'play'
 const VIEWS: ViewId[] = ['draw', 'import', 'library', 'machine', 'yarns', 'play']
 let view: ViewId = 'draw'
 
+/** Home: the library (read only); drawing is a view of its own, opened with Edit, New or Import. */
+const HOME: ViewId = 'library'
+/** Where a view's back button (or Escape, or Cancel) goes: the view it was opened from. */
+let returnTo: ViewId = HOME
+
 const viewFromUrl = (): ViewId => {
   const v = new URLSearchParams(location.search).get('view')
   // send and memory were the machine page's two tabs
   if (v === 'send' || v === 'memory') return 'machine'
-  return v && VIEWS.includes(v as ViewId) ? (v as ViewId) : 'draw'
+  return v && VIEWS.includes(v as ViewId) ? (v as ViewId) : HOME
 }
 
 /** The toolbar button of the open view lit; the machine's two views share the plug. */
 const updateViewButtons = () => {
   importViewBtn.classList.toggle('open', view === 'import')
-  $('libraryBtn').classList.toggle('open', view === 'library')
   serialBtn.classList.toggle('open', view === 'machine')
   $('yarnsBtn').classList.toggle('open', view === 'yarns')
   $('playBtn').classList.toggle('open', view === 'play')
@@ -1262,7 +1283,7 @@ const updateViewButtons = () => {
 /** The view in the address (?view=…), kept beside the pattern's hash; `push` adds a Back step. */
 const writeViewUrl = (push: boolean) => {
   const url = new URL(location.href)
-  if (view === 'draw') url.searchParams.delete('view')
+  if (view === HOME) url.searchParams.delete('view')
   else url.searchParams.set('view', view)
   if (url.href === location.href) return
   if (push) history.pushState(null, '', url)
@@ -1278,6 +1299,8 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   if (next === 'import' && !importedImage && !importDialog.isOpen) next = 'draw'
   if (next === view) return
   const prev = view
+  // a view opened from home or from drawing goes back there
+  if ((prev === 'library' || prev === 'draw') && next !== 'library' && next !== 'draw') returnTo = prev
   // set first: closing the old view reports back, and must not switch again
   view = next
   if (prev === 'import') {
@@ -1298,12 +1321,16 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   writeViewUrl(push)
 }
 
-/** A view closed by itself (its back button, Cancel or Escape): back to drawing. */
+/** A view closed by itself (its back button, Cancel or Escape): back where it was opened from. */
 const viewClosed = (id: ViewId) => {
   if (view !== id) return
+  // drawing is under every view: closed, a view shows it; home opens over it again
   view = 'draw'
-  updateViewButtons()
-  writeViewUrl(true)
+  if (returnTo === HOME) setView(HOME)
+  else {
+    updateViewButtons()
+    writeViewUrl(true)
+  }
 }
 
 /**
@@ -1311,6 +1338,8 @@ const viewClosed = (id: ViewId) => {
  * named after the picture; yarns taken from the picture join the catalog.
  */
 const finishImport = () => {
+  // imported: draw on it
+  returnTo = 'draw'
   setCurrent(null)
   if (importedImage?.settings.yarns === 'picture' || importDialog.indexed) threads.slice(0, colors).forEach(addYarn)
   paletteIndex = Math.min(paletteIndex, colors - 1)
@@ -1505,7 +1534,7 @@ const init = () => {
     e.stopPropagation()
     toggleExportMenu()
   })
-  $('libraryBtn').addEventListener('click', () => setView('library'))
+  $('drawBackBtn').addEventListener('click', () => setView(HOME))
   $('playBtn').addEventListener('click', () => setView('play'))
   backupFile.addEventListener('change', importBackup)
   exportMenu.addEventListener('click', (e) => {
@@ -1540,7 +1569,9 @@ const init = () => {
   $('importDoneBtn').addEventListener('click', () => finishImport())
   $('newBtn').addEventListener('click', (e) => {
     e.stopPropagation()
-    if (!sizePane.isOpen) newPattern()
+    if (sizePane.isOpen) return
+    newPattern()
+    setView('draw')
   })
   $('importCancelBtn').addEventListener('click', cancelImport)
   // a stroke ends wherever the button is released
@@ -1569,10 +1600,6 @@ const init = () => {
     }
     if (machinePage.isOpen) {
       machinePage.close()
-      return
-    }
-    if (libraryView.isOpen) {
-      libraryView.close()
       return
     }
     if (playView.isOpen) {
@@ -1629,6 +1656,7 @@ const init = () => {
   $('homeBtn').addEventListener('click', showSplash)
   // the yarns view opens at the yarn being drawn with
   $('yarnsBtn').addEventListener('click', () => setView('yarns', true, threads[paletteIndex]))
+  $('homeYarnsBtn').addEventListener('click', () => setView('yarns'))
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
   // always a new picture: pick it, then its import view
   importViewBtn.addEventListener('click', () => filepicker.click())

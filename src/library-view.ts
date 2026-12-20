@@ -1,7 +1,7 @@
-// The library view: the selected pattern knitted, large (scroll to zoom, drag to pan, double-click
-// to fit), a strip of every pattern along the bottom (arrow keys move along it), and in the bar
-// its name (yours can be renamed), size and yarns, and what to do with it. Nothing is edited here:
-// Edit opens it on the canvas.
+// Home, the library: the selected pattern knitted, large (scroll to zoom, drag to pan, double-click
+// to fit), a strip of every pattern along the bottom (arrow keys move along it), and on the right
+// its name (yours can be renamed), what it is, and what to do with it. Nothing is drawn here: the
+// pattern selected is the canvas's, and Edit opens it to draw.
 import { ask } from './ask.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library, LibraryItem } from './library.ts'
@@ -13,6 +13,8 @@ export interface LibraryViewHost {
   library: Library
   /** The pattern on the canvas (null: a new one not kept yet). */
   current(): string | null
+  /** A pattern selected: it becomes the canvas's (shown, not changed). */
+  show(id: string): void
   /** Open a pattern on the canvas and go draw. */
   edit(id: string): void
   /** Your pattern `id` was deleted. */
@@ -44,7 +46,6 @@ export function createLibraryView(host: LibraryViewHost) {
   const editBtn = modal.querySelector<HTMLButtonElement>('#libEditBtn')!
   const duplicateBtn = modal.querySelector<HTMLButtonElement>('#libDuplicateBtn')!
   const deleteBtn = modal.querySelector<HTMLButtonElement>('#libDeleteBtn')!
-  const closeBtn = modal.querySelector<HTMLButtonElement>('#libCloseBtn')!
   const empty = modal.querySelector<HTMLElement>('#libEmpty')!
   let knit: KnitRenderer | null = null
 
@@ -97,7 +98,7 @@ export function createLibraryView(host: LibraryViewHost) {
       return
     }
     const { width, height, aspect, colors, threads } = it.state
-    factsEl.innerHTML = `${it.id === host.current() ? '<span class="badge canvas">On the canvas</span>' : ''}
+    factsEl.innerHTML = `
       <dl>
         <dt>Size</dt><dd>${width} × ${height} stitches</dd>
         <dt>Stitch ratio</dt><dd>${aspect}</dd>
@@ -147,6 +148,7 @@ export function createLibraryView(host: LibraryViewHost) {
   const select = (id: string | null) => {
     const changed = id !== selected
     selected = id
+    if (id) host.show(id)
     const it = item()
     image = it ? imageOf(it) : null
     showInfo()
@@ -168,7 +170,7 @@ export function createLibraryView(host: LibraryViewHost) {
   library.listen(() => {
     if (modal.hidden) return
     renderStrip()
-    if (!item()) select(library.items[0]?.id ?? null)
+    if (!item()) select(library.get(host.current()) ? host.current() : (library.items[0]?.id ?? null))
     else {
       image = imageOf(item()!)
       showInfo()
@@ -206,7 +208,6 @@ export function createLibraryView(host: LibraryViewHost) {
     select(next?.id ?? null)
   }
   deleteBtn.addEventListener('click', remove)
-  closeBtn.addEventListener('click', () => close())
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.defaultPrevented || document.querySelector('.modal.ask:not([hidden])')) return

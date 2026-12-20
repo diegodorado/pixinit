@@ -26,17 +26,10 @@
     <link rel="apple-touch-icon" href="/src/icons/apple-touch-icon.png" />
   </head>
   <body>
-    <!-- the app bar: files on the left, the pattern's size, sharing and the machine on the right -->
+    <!-- drawing: the pattern opened with Edit (or made with New, or imported); back goes home -->
     <header id="appBar" class="appBar">
-      <h1 id="title"><button id="homeBtn" data-tooltip="Start page">pixinit</button></h1>
-      <button id="newBtn" class="act" data-tooltip="New pattern"><i class="las la-file"></i><span class="label">New</span></button>
-      <!-- Import and Machine open full-page views; each one's back button (on the left) comes back here -->
-      <button id="importViewBtn" class="act" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i><span class="label">Import</span></button>
-      <input id="filepicker" type="file" accept="image/png, image/jpeg" />
-      <button id="libraryBtn" class="act" data-tooltip="Every pattern you made"><i class="las la-th-large"></i><span class="label">Library</span></button>
-      <!-- experimental: a Game Boy game played knitted (src/play-view.ts) -->
-      <button id="playBtn" class="act" data-tooltip="Play a Game Boy game, knitted"><i class="las la-gamepad"></i><span class="label">Play</span></button>
-      <span class="sep"></span>
+      <button id="drawBackBtn" class="back" data-tooltip="Back to the library" aria-label="Back"><i class="las la-arrow-left"></i></button>
+      <h1 id="title">Draw</h1>
       <!-- the pattern's name, renamed in place (a new one: kept in the library once something is drawn) -->
       <input id="nameField" class="nameField" aria-label="Pattern name" />
       <div class="anchor">
@@ -83,19 +76,6 @@
       </div>
       <button id="yarnsBtn" class="act" data-tooltip="Your yarns: add them, change their colors"><i class="las la-palette"></i><span class="label">Yarns</span></button>
       <span class="spacer"></span>
-      <div class="anchor">
-        <button id="exportBtn" class="act" data-tooltip="Share and download"><i class="las la-share-square"></i><span class="label">Share</span> <i class="las la-angle-down caret"></i></button>
-        <ul id="exportMenu" class="dropdown" role="menu" hidden>
-          <li role="menuitem" data-action="share"><span class="short"><i class="las la-link"></i></span>Copy share link</li>
-          <li role="menuitem" data-action="pattern"><span class="short"><i class="las la-save"></i></span>Download pattern (PNG)</li>
-          <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
-          <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->
-          <li role="menuitem" data-action="exportBackup" class="group" title="Every pattern in your library, as one file"><span class="short"><i class="las la-download"></i></span>Export backup</li>
-          <li role="menuitem" data-action="importBackup" title="Add the patterns of a backup to your library"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
-        </ul>
-        <input id="backupFile" type="file" accept=".json,application/json" hidden />
-      </div>
-      <button id="serialBtn" class="act"><i class="las la-plug"></i><span class="label">Machine</span></button>
     </header>
 
     <!-- colors and drawing tools, a rail down the left -->
@@ -249,12 +229,20 @@
       </div>
     </div>
 
-    <!-- the library: a pattern knitted, large, its details and actions on the right; every pattern in a strip below (src/library-view.ts) -->
+    <!-- home, the library: a pattern knitted, large (read only: Edit draws on it), its details and actions on the right; every pattern in a strip below (src/library-view.ts) -->
     <div id="libraryModal" class="modal view" hidden>
       <div class="dialog library" role="dialog" aria-label="Library">
         <header class="viewBar">
-          <button id="libCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
-          <h2>Library</h2>
+          <h1 class="home"><button id="homeBtn" title="Start page">pixinit</button></h1>
+          <button id="newBtn" class="act" title="A new pattern, to draw"><i class="las la-file"></i> New</button>
+          <!-- Import and Machine open full-page views; each one's back button (on the left) comes back here -->
+          <button id="importViewBtn" class="act" title="Import an image or photo"><i class="las la-file-upload"></i> Import</button>
+          <input id="filepicker" type="file" accept="image/png, image/jpeg" hidden />
+          <!-- experimental: a Game Boy game played knitted (src/play-view.ts) -->
+          <button id="playBtn" class="act" title="Play a Game Boy game, knitted"><i class="las la-gamepad"></i> Play</button>
+          <span class="spacer"></span>
+          <button id="homeYarnsBtn" class="act" title="Your yarns: add them, change their colors"><i class="las la-palette"></i> Yarns</button>
+          <button id="serialBtn" class="act"><i class="las la-plug"></i> Machine</button>
         </header>
         <div class="libBody">
           <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
@@ -263,7 +251,19 @@
             <input id="libName" class="nameField" aria-label="Name" />
             <div id="libFacts" class="libFacts"></div>
             <span class="spacer"></span>
-            <button id="libEditBtn" class="primary" title="Open it on the canvas (Enter)"><i class="las la-pen"></i> Edit</button>
+            <button id="libEditBtn" class="primary" title="Draw on it (Enter)"><i class="las la-pen"></i> Edit</button>
+            <div class="anchor share">
+              <button id="exportBtn" class="act" title="Share and download"><i class="las la-share-square"></i> <span class="label">Share</span> <i class="las la-angle-up caret"></i></button>
+              <ul id="exportMenu" class="dropdown" role="menu" hidden>
+                <li role="menuitem" data-action="share"><span class="short"><i class="las la-link"></i></span>Copy share link</li>
+                <li role="menuitem" data-action="pattern"><span class="short"><i class="las la-save"></i></span>Download pattern (PNG)</li>
+                <li role="menuitem" data-action="preview"><span class="short"><i class="las la-image"></i></span>Download knit preview (JPG)</li>
+                <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->
+                <li role="menuitem" data-action="exportBackup" class="group" title="Every pattern in your library, as one file"><span class="short"><i class="las la-download"></i></span>Export backup</li>
+                <li role="menuitem" data-action="importBackup" title="Add the patterns of a backup to your library"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
+              </ul>
+              <input id="backupFile" type="file" accept=".json,application/json" hidden />
+            </div>
             <button id="libDuplicateBtn" title="A copy of your own"><i class="las la-copy"></i> Duplicate</button>
             <button id="libDeleteBtn" title="Delete it (Delete)"><i class="las la-trash"></i> Delete</button>
           </aside>
