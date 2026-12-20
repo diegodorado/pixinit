@@ -78,6 +78,8 @@ export function createPlayView(host: PlayViewHost) {
   const gamesBtn = modal.querySelector<HTMLButtonElement>('#playGamesBtn')!
   const paletteBtn = modal.querySelector<HTMLButtonElement>('#playPaletteBtn')!
   const paletteMenu = modal.querySelector<HTMLElement>('#playPaletteMenu')!
+  const keysBtn = modal.querySelector<HTMLButtonElement>('#playKeysBtn')!
+  const keysPane = modal.querySelector<HTMLElement>('#playKeys')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
   const pixelsCanvas = modal.querySelector<HTMLCanvasElement>('#playPixels')!
@@ -160,7 +162,20 @@ export function createPlayView(host: PlayViewHost) {
   const togglePaletteMenu = (open = paletteMenu.hidden) => {
     paletteMenu.hidden = !open
     paletteBtn.classList.toggle('open', open)
+    if (open) toggleKeys(false)
   }
+
+  const toggleKeys = (open = keysPane.hidden) => {
+    keysPane.hidden = !open
+    keysBtn.classList.toggle('open', open)
+    if (open) togglePaletteMenu(false)
+  }
+  keysBtn.addEventListener('click', (e) => {
+    e.stopPropagation()
+    toggleKeys()
+  })
+  keysPane.addEventListener('click', (e) => e.stopPropagation())
+  document.addEventListener('click', () => toggleKeys(false))
 
   const setPalette = (id: string) => {
     palette = paletteById(id)
@@ -394,7 +409,8 @@ export function createPlayView(host: PlayViewHost) {
     pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Pause'
     captureBtn.disabled = !frames.length || capturing || !picker.hidden
     pauseBtn.disabled = !gb || !picker.hidden
-    scrub.hidden = !paused || !frames.length
+    // the timeline is the game's: not over the games
+    scrub.hidden = !paused || !frames.length || !picker.hidden
     if (!scrub.hidden) {
       scrubRange.max = String(frames.length - 1)
       scrubRange.value = String(at)
@@ -648,9 +664,10 @@ export function createPlayView(host: PlayViewHost) {
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
     // Escape closes the palette menu, then leaves the capture, then the view
-    if (e.key === 'Escape' && !paletteMenu.hidden) {
+    if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden)) {
       e.stopPropagation()
       togglePaletteMenu(false)
+      toggleKeys(false)
       return
     }
     if (e.key === 'Escape' && capturing) {
@@ -768,6 +785,7 @@ export function createPlayView(host: PlayViewHost) {
     setPaused(true)
     endCapture()
     togglePaletteMenu(false)
+    toggleKeys(false)
     cancelAnimationFrame(raf)
     modal.hidden = true
     host.closed()
