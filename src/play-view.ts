@@ -426,21 +426,29 @@ export function createPlayView(host: PlayViewHost) {
 
   // ---- the game ----
 
+  /** Loads asked for: when several overlap, the last one asked wins. */
+  let loads = 0
+
   /** Start a game: one of the bundled ones, or a file of your own. */
   const load = async (from: BundledGame | File) => {
     // made on a click, so it may play
     audio ??= new AudioContext()
+    const ticket = ++loads
     try {
-      const rom =
+      const read =
         from instanceof File
-          ? await from.arrayBuffer()
-          : await fetch(romUrl(from)).then((r) => {
+          ? from.arrayBuffer()
+          : fetch(romUrl(from)).then((r) => {
               if (!r.ok) throw new Error(`${from.title} could not be loaded`)
               return r.arrayBuffer()
             })
-      const next = await GameBoy.start(rom, audio, keepFrame)
-      gb?.destroy()
-      gb = next
+      const [rom] = await Promise.all([read, GameBoy.ready()])
+      if (ticket !== loads) return
+      // in one go, nothing between: the game playing ends as the new one starts
+      gb = null
+      pressed.clear()
+      frames.length = 0
+      gb = GameBoy.start(rom, audio, keepFrame)
       game = from instanceof File ? null : from
       title = game?.title ?? (romTitle(new Uint8Array(rom)) || (from as File).name.replace(/\.[^.]*$/, ''))
       picker.hidden = true
@@ -453,6 +461,12 @@ export function createPlayView(host: PlayViewHost) {
       lastTime = 0
       note('')
     } catch (e) {
+      // not a game: the one that was playing has ended too
+      if (!gb) {
+        game = null
+        title = ''
+        frames.length = 0
+      }
       note(e instanceof Error ? e.message : String(e))
     }
     showState()

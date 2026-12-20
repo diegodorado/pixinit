@@ -50,6 +50,9 @@ declare global {
 
 const base = `${import.meta.env.BASE_URL}gb/`
 let loading: Promise<Binjgb> | null = null
+let binjgb: Binjgb | null = null
+/** The one game running (see GameBoy.start). */
+let running: GameBoy | null = null
 
 /** binjgb.js and its wasm, once. */
 const loadBinjgb = () =>
@@ -119,8 +122,22 @@ export class GameBoy {
   readonly frame = new Uint8Array(SCREEN_W * SCREEN_H)
 
   /** Load the module (the first time) and start `rom`; every frame is handed to `onFrame`. */
-  static async start(rom: ArrayBuffer, audio: AudioContext, onFrame: (shades: Uint8Array) => void) {
-    return new GameBoy(await loadBinjgb(), rom, audio, onFrame)
+  /** The emulator loaded (the first time; a no-op after). */
+  static async ready() {
+    binjgb = await loadBinjgb()
+  }
+
+  /**
+   * Start `rom` (after `ready`); every frame is handed to `onFrame`. binjgb runs one game at a time
+   * (its web wrapper keeps the emulator in globals: a second one alongside breaks its memory), so
+   * the game running is ended first.
+   */
+  static start(rom: ArrayBuffer, audio: AudioContext, onFrame: (shades: Uint8Array) => void) {
+    if (!binjgb) throw new Error('The Game Boy is not loaded yet')
+    running?.destroy()
+    const gb = new GameBoy(binjgb, rom, audio, onFrame)
+    running = gb
+    return gb
   }
 
   private constructor(
@@ -201,7 +218,13 @@ export class GameBoy {
     this.audioStart += AUDIO_FRAMES / audio.sampleRate
   }
 
+  private destroyed = false
+
+  /** End the game (again: nothing). */
   destroy() {
+    if (this.destroyed) return
+    this.destroyed = true
+    if (running === this) running = null
     const { m } = this
     m._emulator_delete(this.e)
     m._joypad_delete(this.joypad)
