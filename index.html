@@ -299,18 +299,17 @@
               </dl>
               <h3>Here</h3>
               <dl>
-                <dt>Space</dt><dd>Pause and play</dd>
+                <dt>Space</dt><dd>Pause to capture, play on</dd>
                 <dt>← →</dt><dd>Paused: a frame back and on (Shift: ten)</dd>
-                <dt>S</dt><dd>Capture the frame shown</dd>
-                <dt>Enter</dt><dd>Capturing: add to the library</dd>
+                <dt>Enter</dt><dd>Paused: add to the library</dd>
                 <dt>M</dt><dd>Sound on and off</dd>
-                <dt>Esc</dt><dd>Leave the capture, then the view</dd>
+                <dt>Esc</dt><dd>Leave the view</dd>
               </dl>
               <p class="note">A gamepad works too: its buttons as a Game Boy's, its top button pauses.</p>
             </div>
           </div>
-          <button id="playPauseBtn" title="Pause and play (Space)"></button>
-          <button id="playCaptureBtn" title="Pause and make the frame shown a pattern: crop it, size it (S)"><i class="las la-crop-alt"></i> Capture</button>
+          <!-- pausing is capturing: the timeline, the crop, the width, into the library -->
+          <button id="playPauseBtn"></button>
           <button id="playCloseBtn" class="primary">Done</button>
         </header>
         <div class="playBody">
@@ -341,14 +340,13 @@
               <input id="playCapWidth" type="range" step="1" />
               <input id="playCapWidthNum" type="number" step="1" />
             </label>
-            <p class="hint">Drag on the frame to crop: move the box, pull its corners, or draw a new one. The rows follow the width, keeping the shape.</p>
+            <p class="hint">Drag on the frame to crop: move the box, pull its corners, or draw a new one. The rows follow the width.</p>
             <div class="do">
               <button id="playCapWholeBtn">Whole screen</button>
-              <button id="playCapEveryBtn" title="2 pixels across, 3 stitches">Every pixel</button>
+              <button id="playCapEveryBtn" title="Every pixel of the crop, at the resolution played">Every pixel</button>
             </div>
             <span class="spacer"></span>
             <div class="do">
-              <button id="playCapCancelBtn">Cancel</button>
               <button id="playCapAddBtn" class="primary" title="Enter">Add to library</button>
             </div>
           </aside>

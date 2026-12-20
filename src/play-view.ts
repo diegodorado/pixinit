@@ -88,7 +88,6 @@ export function createPlayView(host: PlayViewHost) {
   const soundBtn = modal.querySelector<HTMLButtonElement>('#playSoundBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
-  const captureBtn = modal.querySelector<HTMLButtonElement>('#playCaptureBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
   const cropEl = modal.querySelector<HTMLElement>('#playCrop')!
   const capturePane = modal.querySelector<HTMLElement>('#playCapture')!
@@ -314,9 +313,9 @@ export function createPlayView(host: PlayViewHost) {
     draw()
   }
 
+  /** Paused on the game (not under the games): the frame shown, to capture. */
   const startCapture = () => {
-    if (!frames.length || !picker.hidden) return
-    setPaused(true)
+    if (capturing || !paused || !frames.length || !picker.hidden) return
     capturing = true
     capturePane.hidden = cropEl.hidden = false
     stage.classList.add('cropping')
@@ -413,8 +412,10 @@ export function createPlayView(host: PlayViewHost) {
     soundBtn.innerHTML = sound ? '<i class="las la-volume-up"></i>' : '<i class="las la-volume-mute"></i>'
     soundBtn.classList.toggle('off', !sound)
     gamesBtn.classList.toggle('selected', !picker.hidden)
-    pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Pause'
-    captureBtn.disabled = !frames.length || capturing || !picker.hidden
+    pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Capture'
+    pauseBtn.title = paused
+      ? 'Play on (Space)'
+      : 'Pause to capture the frame: crop it, size it, add it to the library (Space)'
     pauseBtn.disabled = !gb || !picker.hidden
     // the timeline is the game's: not over the games
     scrub.hidden = !paused || !frames.length || !picker.hidden
@@ -441,6 +442,8 @@ export function createPlayView(host: PlayViewHost) {
     if (paused) {
       at = frames.length - 1
       audio?.suspend()
+      // pausing is capturing
+      startCapture()
     } else {
       // play goes on from the game's last frame, not the one looked at
       gb.resume()
@@ -470,8 +473,8 @@ export function createPlayView(host: PlayViewHost) {
       threads: [...threads],
       colors: SLOTS,
     }
+    // still paused: step to another frame and add it too, or play on
     const item = library.add(state, title || 'Game Boy')
-    endCapture()
     note(`Kept “${item.name}” in the library`)
   }
 
@@ -535,12 +538,16 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   const showPicker = (on: boolean) => {
+    // over the games: paused, no capture; back on the paused game: its capture again
     if (on) {
-      setPaused(true)
       endCapture()
+      picker.hidden = false
+      setPaused(true)
       renderPicker()
+    } else {
+      picker.hidden = true
+      startCapture()
     }
-    picker.hidden = !on
     showState()
   }
 
@@ -611,7 +618,6 @@ export function createPlayView(host: PlayViewHost) {
     if (gb && !paused) {
       const sec = lastTime ? (time - lastTime) / 1000 : 1 / FPS
       gb.run(sec)
-      if (dirty && captureBtn.disabled) showState()
     }
     lastTime = time
     if (dirty) draw()
@@ -677,11 +683,6 @@ export function createPlayView(host: PlayViewHost) {
       toggleKeys(false)
       return
     }
-    if (e.key === 'Escape' && capturing) {
-      e.stopPropagation()
-      endCapture()
-      return
-    }
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
     if (capturing && e.key === 'Enter') {
       e.preventDefault()
@@ -696,11 +697,6 @@ export function createPlayView(host: PlayViewHost) {
     if (e.code === 'KeyM') {
       e.preventDefault()
       if (!e.repeat) toggleSound()
-      return
-    }
-    if (e.code === 'KeyS') {
-      e.preventDefault()
-      if (!e.repeat && !capturing) startCapture()
       return
     }
     if (paused && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) {
@@ -754,7 +750,6 @@ export function createPlayView(host: PlayViewHost) {
     load(file)
   })
   pauseBtn.addEventListener('click', () => setPaused(!paused))
-  captureBtn.addEventListener('click', startCapture)
   closeBtn.addEventListener('click', () => close())
   capWidth.min = capWidthNum.min = String(MIN_SIZE)
   capWidth.max = capWidthNum.max = String(MAX_WIDTH)
@@ -762,7 +757,6 @@ export function createPlayView(host: PlayViewHost) {
   capWidthNum.addEventListener('change', () => setWidth(Number(capWidthNum.value)))
   modal.querySelector('#playCapWholeBtn')!.addEventListener('click', () => setCrop({ ...WHOLE }))
   everyBtn.addEventListener('click', () => setWidth(lossless()))
-  modal.querySelector('#playCapCancelBtn')!.addEventListener('click', endCapture)
   modal.querySelector('#playCapAddBtn')!.addEventListener('click', save)
   scrubRange.addEventListener('input', () => stepTo(Number(scrubRange.value)))
   backBtn.addEventListener('click', () => stepTo(at - 1))
