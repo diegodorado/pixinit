@@ -34,6 +34,8 @@
       <button id="importViewBtn" class="act" data-tooltip="Import an image or photo"><i class="las la-file-upload"></i><span class="label">Import</span></button>
       <input id="filepicker" type="file" accept="image/png, image/jpeg" />
       <button id="libraryBtn" class="act" data-tooltip="Every pattern you made"><i class="las la-th-large"></i><span class="label">Library</span></button>
+      <!-- experimental: a Game Boy game played knitted (src/play-view.ts) -->
+      <button id="playBtn" class="act" data-tooltip="Play a Game Boy game, knitted"><i class="las la-gamepad"></i><span class="label">Play</span></button>
       <span class="sep"></span>
       <!-- the pattern's name, renamed in place (a new one: kept in the library once something is drawn) -->
       <input id="nameField" class="nameField" aria-label="Pattern name" />
@@ -262,6 +264,38 @@
         </header>
         <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
         <div id="libStrip" class="libStrip"></div>
+      </div>
+    </div>
+
+    <!-- experimental: a Game Boy game played knitted; pause, step back, keep a frame (src/play-view.ts) -->
+    <div id="playModal" class="modal view" hidden>
+      <div class="dialog play" role="dialog" aria-label="Game Boy">
+        <header class="viewBar">
+          <h2>Game Boy</h2>
+          <button id="playRomBtn" title="A Game Boy game: .gb or .gbc"><i class="las la-folder-open"></i> Load game</button>
+          <input id="playRomFile" type="file" accept=".gb,.gbc" hidden />
+          <span id="playTitle" class="playTitle"></span>
+          <span id="playNote" class="playNote" role="status"></span>
+          <span class="spacer"></span>
+          <span id="playShape" class="choices" title="How the screen's 144 rows become rows of stitches">
+            <button data-shape="screen" title="Fewer rows, so the knit keeps the screen's shape">Screen shape</button>
+            <button data-shape="rows" title="One row of stitches per row of pixels (taller than the screen)">Every row</button>
+          </span>
+          <button id="playPauseBtn" title="Pause and play (Space)"></button>
+          <button id="playSaveBtn" title="Keep the frame shown in the library, as a pattern (S)"><i class="las la-plus"></i> Add to library</button>
+          <button id="playCloseBtn" class="primary">Done</button>
+        </header>
+        <div class="playStage">
+          <canvas id="playCanvas"></canvas>
+          <p id="playEmpty" class="playEmpty">Load a Game Boy game (.gb or .gbc), or drop one here, to play it knitted.<br />Pause to step back through the last 3 seconds and keep a frame as a pattern.</p>
+        </div>
+        <div id="playScrub" class="playScrub" hidden>
+          <button id="playBackBtn" title="A frame back (←, Shift+← ten)"><i class="las la-angle-left"></i></button>
+          <input id="playScrubRange" type="range" min="0" step="1" aria-label="Frame" />
+          <button id="playFwdBtn" title="A frame on (→, Shift+→ ten)"><i class="las la-angle-right"></i></button>
+          <span id="playScrubTime" class="time"></span>
+        </div>
+        <p class="playKeys">Arrows · X: A · Z: B · Enter: Start · Shift: Select · Space: pause · S: add to library · a gamepad works too (its top button pauses)</p>
       </div>
     </div>
 

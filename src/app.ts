@@ -17,6 +17,7 @@ import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
 import { importLibrary, libraryFileName, libraryToJson } from './library-file.ts'
 import { createLibraryView } from './library-view.ts'
+import { createPlayView } from './play-view.ts'
 import { nameField } from './name-field.ts'
 import {
   DEFAULT_THREADS,
@@ -974,6 +975,13 @@ const libraryView = createLibraryView({
   closed: () => viewClosed('library'),
 })
 
+// experimental: a Game Boy game played knitted, in the canvas pattern's yarns; frames go to the library
+const playView = createPlayView({
+  library,
+  yarns: () => ({ threads, aspect }),
+  closed: () => viewClosed('play'),
+})
+
 /** A blank canvas, the same size and colors, kept in the library on its first stroke. */
 const newPattern = () => {
   checkpoint()
@@ -1228,8 +1236,8 @@ const importDialog = createImportDialog({
 
 // ---- views: drawing, and full-page views over it, opened from the right toolbar ----
 
-type ViewId = 'draw' | 'import' | 'library' | 'machine' | 'yarns'
-const VIEWS: ViewId[] = ['draw', 'import', 'library', 'machine', 'yarns']
+type ViewId = 'draw' | 'import' | 'library' | 'machine' | 'yarns' | 'play'
+const VIEWS: ViewId[] = ['draw', 'import', 'library', 'machine', 'yarns', 'play']
 let view: ViewId = 'draw'
 
 const viewFromUrl = (): ViewId => {
@@ -1245,6 +1253,7 @@ const updateViewButtons = () => {
   $('libraryBtn').classList.toggle('open', view === 'library')
   serialBtn.classList.toggle('open', view === 'machine')
   $('yarnsBtn').classList.toggle('open', view === 'yarns')
+  $('playBtn').classList.toggle('open', view === 'play')
   document.body.dataset.view = view
 }
 
@@ -1276,11 +1285,13 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   if (prev === 'machine') machinePage.close()
   if (prev === 'library') libraryView.close()
   if (prev === 'yarns') yarnsPage.close()
+  if (prev === 'play') playView.close()
   closeThreadPicker()
   if (next === 'import' && !importDialog.isOpen) importDialog.open(false)
   if (next === 'machine') machinePage.open(machine)
   if (next === 'library') libraryView.open()
   if (next === 'yarns') yarnsPage.open(yarn)
+  if (next === 'play') playView.open()
   updateViewButtons()
   writeViewUrl(push)
 }
@@ -1493,6 +1504,7 @@ const init = () => {
     toggleExportMenu()
   })
   $('libraryBtn').addEventListener('click', () => setView('library'))
+  $('playBtn').addEventListener('click', () => setView('play'))
   backupFile.addEventListener('change', importBackup)
   exportMenu.addEventListener('click', (e) => {
     e.stopPropagation()
@@ -1559,6 +1571,10 @@ const init = () => {
     }
     if (libraryView.isOpen) {
       libraryView.close()
+      return
+    }
+    if (playView.isOpen) {
+      playView.close()
       return
     }
     if (yarnsPage.isOpen) {
@@ -1642,6 +1658,8 @@ const init = () => {
     'keydown',
     (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return
+      // the game has the keys
+      if (view === 'play') return
       // Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y redo
       if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'KeyZ' || e.code === 'KeyY')) {
         e.preventDefault()
