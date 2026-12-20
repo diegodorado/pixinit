@@ -25,7 +25,14 @@ import type { KnitPattern } from '../src/machines/types.ts'
 import { KnittingMachineSim, wire } from './km-sim.ts'
 import { inspectMemory } from '../src/machines/brother/inspect.ts'
 import { MachineLibrary, memoryStorage, patternKey } from '../src/machines/brother/library.ts'
-import { findInMemory, hasUnloadedChanges, memoryToSend, syncToDraft, working } from '../src/machines/brother/draft.ts'
+import {
+  findInMemory,
+  hasUnloadedChanges,
+  memoryToSend,
+  saveDraft,
+  syncToDraft,
+  working,
+} from '../src/machines/brother/draft.ts'
 import { readYarns, reservedBytes, YARNS_AT } from '../src/machines/brother/yarns.ts'
 import {
   addPattern,
@@ -800,10 +807,23 @@ async function testCanvasDraft() {
   assert.equal(r.number, 901)
   assert.match(r.error!, /999|bytes/)
   assert.deepEqual(working(brother)!.data, kept)
-  // ready to send: the first pattern selected to knit, always
-  const send = memoryToSend(brother, b, 902)
+  // ready to send: the first pattern selected to knit (new ones don't take over the choice)
+  let send = memoryToSend(brother, b, 902)
   assert.ok('data' in send)
   assert.equal(selectedNumber('KH-940', send.data), 901)
+  // another chosen: it stays selected through edits and the send
+  saveDraft(brother, selectPattern('KH-940', working(brother)!.data, 902).data)
+  syncToDraft(brother, a, 901)
+  send = memoryToSend(brother, b, 902)
+  assert.ok('data' in send)
+  assert.equal(selectedNumber('KH-940', send.data), 902)
+  assert.equal(inspectMemory('KH-940', send.data).selected?.selector, '2')
+  assert.ok(inspectMemory('KH-940', send.data).variations.includes('DOUBLE LENGTH'))
+  // back to 901 before loading, so the rest goes on as before
+  saveDraft(brother, selectPattern('KH-940', working(brother)!.data, 901).data)
+  syncToDraft(brother, a2, 901)
+  send = memoryToSend(brother, b, 902)
+  assert.ok('data' in send)
   assert.ok(hasUnloadedChanges(brother))
   // loaded and pulled back: no draft, the canvas found by its stitches
   const { port, km, close } = fakePort('KH-940')

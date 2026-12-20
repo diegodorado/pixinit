@@ -14,6 +14,8 @@ import {
   numberAfterDelete,
   patternsIn,
   replacePattern,
+  selectPattern,
+  selectedNumber,
 } from './machines/brother/compose.ts'
 import { hasUnloadedChanges, saveDraft, syncToDraft, working } from './machines/brother/draft.ts'
 import { patternKey } from './machines/brother/library.ts'
@@ -320,8 +322,11 @@ export function createMachinePage(o: MachinePageOptions) {
   /** One pattern in the machine, compact. */
   const row = (m: Brother, p: StoredPattern, i: number) => {
     const pic = picture(p, m)
+    const selected = Number(shown.machine?.selected?.pattern) === p.number
     return `<li><canvas data-pattern="${i}" data-src="machine" data-size="${ROW_PREVIEW}"></canvas>
-      <b>${p.number}</b> <span>${p.width} × ${pic.height} · ${plural(pic.colors, 'color')}</span></li>`
+      <b>${p.number}</b> <span>${p.width} × ${pic.height} · ${plural(pic.colors, 'color')}</span>${
+        selected ? ` <span class="badge knit" title="The pattern the machine has selected">selected</span>` : ''
+      }</li>`
   }
 
   // 3. To send
@@ -363,13 +368,24 @@ export function createMachinePage(o: MachinePageOptions) {
     const added = [...after.keys()].filter((n) => !before.has(n))
     const changed = [...after.keys()].filter((n) => before.has(n) && before.get(n) !== after.get(n))
     const removed = [...before.keys()].filter((n) => !after.has(n))
+    const was = shown.machine?.selected ? Number(shown.machine.selected.pattern) : null
+    const now = toKnit()
     const parts = [
       added.length ? `new ${added.join(', ')}` : '',
       changed.length ? `changed ${changed.join(', ')}` : '',
       removed.length ? `removed ${removed.join(', ')}` : '',
+      // against what the machine is known to have selected (nothing known: every pattern is new anyway)
+      shown.machine && now !== null && now !== was ? `knit ${now}` : '',
     ].filter(Boolean)
     // same stitches: the yarns noted with them (or the machine's own selection) differ
     return parts.join(', ') || 'yarns'
+  }
+
+  /** The pattern the load leaves selected to knit (null: none, an empty memory). */
+  const toKnit = () => {
+    if (!(machine instanceof Brother)) return null
+    const w = working(machine)
+    return w ? selectedNumber(machine.model, w.data) : null
   }
 
   /** The canvas: which number it is, or that it isn't in this memory yet. */
@@ -409,9 +425,11 @@ export function createMachinePage(o: MachinePageOptions) {
       : `<p class="note">Yarns unknown (not sent from this browser): default colors.</p>`
     const canOpen = validSize(p.width, pic.height)
     const onCanvas = p.number === o.editing()
+    const knit = p.number === toKnit()
     const inMachine = shown.machine?.patterns.find((q) => q.number === p.number)
     const state = !inMachine ? 'new' : patternKey(inMachine) === patternKey(p) ? '' : 'changed'
     const badges = [
+      knit ? `<span class="badge knit" title="Selected on the machine when it loads">to knit</span>` : '',
       onCanvas ? `<span class="badge canvas">on the canvas</span>` : '',
       state ? `<span class="badge new" title="Load to send it">${state}</span>` : '',
     ].join('')
@@ -424,6 +442,7 @@ export function createMachinePage(o: MachinePageOptions) {
         ${p.problems.map((x) => `<p class="error">✗ ${esc(x)}</p>`).join('')}
         ${p.warnings.map((x) => `<p class="note">! ${esc(x)}</p>`).join('')}
         <div class="do">
+          ${knit ? '' : `<button data-act="knit" data-number="${p.number}" title="Have it selected on the machine when it loads">Knit this one</button>`}
           <button data-act="open" data-pattern="${i}" ${canOpen ? '' : `disabled title="The editor takes 8 to 200 stitches by 8 to 400 rows"`}>Edit</button>
           <button data-act="delete" data-number="${p.number}">Delete</button>
           ${state === 'changed' ? `<button data-act="restore" data-number="${p.number}" title="Back to what the machine has">Restore</button>` : ''}
@@ -444,8 +463,9 @@ export function createMachinePage(o: MachinePageOptions) {
     }
     const first = l.loaded.includes(1)
     const all = l.loaded.length >= l.tracks
-    // what gets knitted: the canvas sent alone, else the memory's first pattern (the selected one)
-    const knitting = l.alone ? null : shown.send?.patterns.find((p) => p.stitches.length)
+    // what gets knitted: the canvas sent alone, else the pattern selected in the memory
+    const chosen = toKnit()
+    const knitting = l.alone ? null : shown.send?.patterns.find((p) => p.number === chosen && p.stitches.length)
     const colors = l.alone ? o.getPattern().colors : knitting ? (knitting.slots ? knitting.colors : 2) : 2
     const kg = g.knit?.(colors)
     const list = (items: string[]) => `<ol class="knitSteps">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>`
@@ -453,7 +473,7 @@ export function createMachinePage(o: MachinePageOptions) {
       ? `<p>${knitting ? `Pattern ${knitting.number}` : 'The pattern'} is set up on selector 2, centered on the needle bed, from row 1. <b>${esc(kg.title)}</b>:</p>
          ${list(kg.steps)}
          ${kg.notes.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
-         ${l.alone ? '' : `<p class="note">To knit another pattern, pick its number on the machine as usual.</p>`}`
+         ${l.alone ? '' : `<p class="note">To knit another pattern, choose it below and load again, or pick its number on the machine as usual.</p>`}`
       : `<p>${esc(g.select?.text ?? 'Knit as usual.')} ${g.select?.keys ? keys(g.select.keys) : ''}</p>${
           colors > 2 && g.doubleLength ? `<p class="note">${esc(g.doubleLength)}</p>` : ''
         }`
@@ -629,6 +649,13 @@ export function createMachinePage(o: MachinePageOptions) {
           else saveDraft(b!, data)
           // the canvas showing it follows
           if (o.editing() === number) openPattern(p, b!, true)
+          break
+        }
+        case 'knit': {
+          // the canvas's latest strokes go in first, so the choice lands on top of them
+          o.flush()
+          const now = working(b!)
+          if (now) saveDraft(b!, selectPattern(b!.model, now.data, number).data)
           break
         }
         case 'add': {

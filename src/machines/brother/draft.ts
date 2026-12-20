@@ -2,7 +2,7 @@
 // as edited here (the draft): drawing changes that pattern in the draft, a new picture becomes a
 // new number, and the machine gets it all on the next load.
 import type { Brother } from '../brother.ts'
-import { addPattern, emptyMemory, patternsIn, replacePattern, select } from './compose.ts'
+import { addPattern, emptyMemory, patternsIn, replacePattern, select, selectedNumber } from './compose.ts'
 import { patternKey } from './library.ts'
 import { fromSlots } from './pattern.ts'
 import { Track } from './track.ts'
@@ -34,14 +34,17 @@ export function hasUnloadedChanges(m: Brother): boolean {
 }
 
 /**
- * Save the draft ready to load: the first pattern selected to knit (selector 2, centered; any
- * other is picked on the machine as usual), and the yarns of all noted, so the machine keeps them.
+ * Save the draft ready to load: the pattern chosen to knit stays selected (selector 2, centered),
+ * else the first is, and the yarns of all noted, so the machine keeps them.
  */
 export function saveDraft(m: Brother, data: Uint8Array): Uint8Array {
   let stamped = data
   try {
     const patterns = patternsIn(m.model, data)
-    if (patterns.length) stamped = select(new Track(m.model, data), patterns[0].number).data
+    if (patterns.length) {
+      const chosen = selectedNumber(m.model, data) ?? patterns[0].number
+      stamped = select(new Track(m.model, data), chosen).data
+    }
     stamped = writeYarns(m.model, stamped, patterns, (p) => m.library.metaFor(p))
   } catch {
     // a memory with problems is saved as it is (it can't be loaded anyway)
@@ -102,7 +105,9 @@ export function syncToDraft(m: Brother, kp: KnitPattern, number: number | null):
       data = replacePattern(m.model, base, number!, pattern).data
     } else {
       const r = addPattern(m.model, base, pattern)
-      data = r.track.data
+      // a new pattern doesn't take over the one chosen to knit
+      const chosen = selectedNumber(m.model, base)
+      data = chosen === null ? r.track.data : select(r.track, chosen).data
       number = r.number
     }
     m.library.rememberPattern(pattern, meta)
@@ -115,7 +120,7 @@ export function syncToDraft(m: Brother, kp: KnitPattern, number: number | null):
 
 /**
  * Get the memory ready to load with the canvas in it: the draft (or the known memory) with the
- * canvas synced, the first pattern selected. Returns the image, or an error if the canvas doesn't fit.
+ * canvas synced, the chosen pattern selected. Returns the image, or an error if the canvas doesn't fit.
  */
 export function memoryToSend(
   m: Brother,
