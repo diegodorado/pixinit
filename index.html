@@ -137,6 +137,7 @@
     <div id="importModal" class="modal view" hidden>
       <div class="dialog import" role="dialog" aria-labelledby="importTitle">
         <header class="viewBar">
+          <button id="importCancelBtn" class="back" title="Back, without adding it (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2 id="importTitle">Picture</h2>
           <!-- where the picture comes from: a file, or the camera -->
           <div id="pictureSource" class="choices pictureSource">
@@ -160,7 +161,6 @@
             </div>
           </div>
           <span class="spacer"></span>
-          <button id="importCancelBtn">Cancel</button>
           <button id="importDoneBtn" class="primary" title="Add it to the library">Add to library</button>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
