@@ -1,7 +1,8 @@
 // The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
 // lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
 // is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
-// pause, step back through them, and capture a frame: cropped, sized, into the library.
+// zoom and pan to the part wanted (what is seen is what is kept), pause, step back through them, and
+// add the frame seen to the library, at the resolution shown.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
 import { PALETTES, paletteById } from './gb-palettes.ts'
@@ -24,6 +25,9 @@ const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
 const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
+/** Zoom 1 is the whole screen; at 8 some 20 pixels across are left. */
+const MAX_ZOOM = 8
+const ZOOM_STEP = 1.25
 const PALETTE_KEY = 'pixinit.play.palette'
 const RES_KEY = 'pixinit.play.res'
 const SOUND_KEY = 'pixinit.play.sound'
@@ -89,13 +93,10 @@ export function createPlayView(host: PlayViewHost) {
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
-  const cropEl = modal.querySelector<HTMLElement>('#playCrop')!
-  const capturePane = modal.querySelector<HTMLElement>('#playCapture')!
-  const capturePreview = modal.querySelector<HTMLCanvasElement>('#playCapturePreview')!
   const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
-  const capWidth = modal.querySelector<HTMLInputElement>('#playCapWidth')!
-  const capWidthNum = modal.querySelector<HTMLInputElement>('#playCapWidthNum')!
-  const everyBtn = modal.querySelector<HTMLButtonElement>('#playCapEveryBtn')!
+  const addBtn = modal.querySelector<HTMLButtonElement>('#playCapAddBtn')!
+  const zoomBar = modal.querySelector<HTMLElement>('#playZoomBar')!
+  const zoomPct = modal.querySelector<HTMLElement>('#playZoomPct')!
   const scrub = modal.querySelector<HTMLElement>('#playScrub')!
   const scrubRange = modal.querySelector<HTMLInputElement>('#playScrubRange')!
   const scrubTime = modal.querySelector<HTMLElement>('#playScrubTime')!
@@ -103,7 +104,6 @@ export function createPlayView(host: PlayViewHost) {
   const fwdBtn = modal.querySelector<HTMLButtonElement>('#playFwdBtn')!
 
   let knit: KnitRenderer | null = null
-  let captureKnit: KnitRenderer | null = null
   let audio: AudioContext | null = null
   let gb: GameBoy | null = null
   let title = ''
@@ -114,12 +114,13 @@ export function createPlayView(host: PlayViewHost) {
   let lastTime = 0
   let dirty = false
 
-  // capturing: the crop, in pixels of the screen, and the pattern's width (its rows follow)
-  let capturing = false
+  // the view: zoomed about a point of the screen (in its pixels); the part seen, in whole pixels, is
+  // what a capture keeps
+  let zoom = 1
+  let center = { x: SCREEN_W / 2, y: SCREEN_H / 2 }
   let crop: Crop = { ...WHOLE }
-  let width = MAX_WIDTH
-  /** Where the whole frame is drawn on the stage, in CSS pixels. */
-  let frameBox = { x: 0, y: 0, w: 0, h: 0 }
+  /** CSS pixels per pixel of the screen, across and down, as last drawn. */
+  let scale = { x: 1, y: 1 }
 
   /** The last frames, oldest first (buffers reused once there are HISTORY of them). */
   const frames: Uint8Array[] = []
@@ -206,18 +207,6 @@ export function createPlayView(host: PlayViewHost) {
     return { cells, image }
   }
 
-  /** Draw `image` (`w` x `h` stitches) knitted, fitted in `el`'s box; where it went. */
-  const drawFitted = (r: KnitRenderer, el: HTMLElement, image: ImageData, margin: number) => {
-    const W = el.clientWidth
-    const H = el.clientHeight
-    if (!W || !H) return null
-    const { width: w, height: h } = image
-    const fit = Math.min((W - 2 * margin) / w, (H - 2 * margin) / (h * aspect))
-    const box = { x: (W - w * fit) / 2, y: (H - h * aspect * fit) / 2, w: w * fit, h: h * aspect * fit }
-    r.draw(image, W, H, box)
-    return box
-  }
-
   const shown = () => (frames.length ? (paused ? frames[at] : frames[frames.length - 1]) : null)
 
   /** Stitches across the whole screen is knitted in, at a resolution (`pixels`: every pixel). */
@@ -229,168 +218,156 @@ export function createPlayView(host: PlayViewHost) {
   /** Rows for `c` at `w` stitches across: the screen's shape, or (the original) a row per row. */
   const rowsAt = (c: Crop, w: number, r: Res) => (r === 'original' ? rowsPixelForPixel(c, w) : rowsFor(c, w, aspect))
 
-  /** What a capture follows: the resolution played (the pixels as they are: every pixel). */
+  /** What a capture keeps: the resolution shown (the pixels as they are: every pixel). */
   const capRes = (): Res => (res === 'pixels' ? 'every' : res)
 
-  /** The screen's pixels as they are, square, fitted on the stage; where they went. */
-  const drawPixels = (frame: Uint8Array) => {
+  /** The screen's shape on the stage at a resolution, in stitch widths (pixels: square pixels). */
+  const shapeOf = (r: Res) => {
+    if (r === 'pixels') return { w: SCREEN_W, h: SCREEN_H }
+    const w = stitchesAcross(r)
+    return { w, h: rowsAt(WHOLE, w, r) * aspect }
+  }
+
+  /**
+   * Where the screen goes on the stage, zoomed: the part of it seen, in whole pixels (the crop), and
+   * where that is drawn. The screen stays over the room: centered while smaller, its edges out of it
+   * while larger.
+   */
+  const layout = () => {
     const W = stage.clientWidth
     const H = stage.clientHeight
     if (!W || !H) return null
-    const fit = Math.min((W - 2 * MARGIN) / SCREEN_W, (H - 2 * MARGIN) / SCREEN_H)
-    const box = { x: (W - SCREEN_W * fit) / 2, y: (H - SCREEN_H * fit) / 2, w: SCREEN_W * fit, h: SCREEN_H * fit }
-    pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, WHOLE, SCREEN_W, SCREEN_H).image, 0, 0)
-    Object.assign(pixelsCanvas.style, {
-      left: `${box.x}px`,
-      top: `${box.y}px`,
-      width: `${box.w}px`,
-      height: `${box.h}px`,
-    })
-    return box
+    const shape = shapeOf(res)
+    const fit = Math.min((W - 2 * MARGIN) / shape.w, (H - 2 * MARGIN) / shape.h)
+    const kx = (shape.w * fit * zoom) / SCREEN_W
+    const ky = (shape.h * fit * zoom) / SCREEN_H
+    scale = { x: kx, y: ky }
+    const keep = (c: number, room: number, size: number) => {
+      const half = room / 2
+      return half >= size / 2 ? size / 2 : clamp(c, half, size - half)
+    }
+    center = { x: keep(center.x, (W - 2 * MARGIN) / kx, SCREEN_W), y: keep(center.y, (H - 2 * MARGIN) / ky, SCREEN_H) }
+    const left = W / 2 - center.x * kx
+    const top = H / 2 - center.y * ky
+    const x0 = clamp(Math.round((MARGIN - left) / kx), 0, SCREEN_W - 1)
+    const x1 = clamp(Math.round((W - MARGIN - left) / kx), x0 + 1, SCREEN_W)
+    const y0 = clamp(Math.round((MARGIN - top) / ky), 0, SCREEN_H - 1)
+    const y1 = clamp(Math.round((H - MARGIN - top) / ky), y0 + 1, SCREEN_H)
+    crop = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    return { W, H, box: { x: left + x0 * kx, y: top + y0 * ky, w: crop.w * kx, h: crop.h * ky } }
+  }
+
+  /** The crop as stitches at a resolution: across, and the rows that follow. */
+  const sizeAt = (r: Res) => {
+    const w = Math.max(1, Math.round((crop.w * stitchesAcross(r)) / SCREEN_W))
+    return { w, h: rowsAt(crop, w, r) }
   }
 
   const draw = () => {
     dirty = false
     const frame = shown()
     if (modal.hidden || !frame) return
+    const placed = layout()
+    if (!placed) return
+    const { W, H, box } = placed
     pixelsCanvas.hidden = res !== 'pixels'
     canvas.hidden = res === 'pixels'
-    if (res === 'pixels') frameBox = drawPixels(frame) ?? frameBox
-    else {
-      knit ??= new KnitRenderer(canvas)
-      // the whole screen, its rows following its width (the screen's shape)
-      const w = stitchesAcross(res)
-      const { image } = imageOf(frame, WHOLE, w, rowsAt(WHOLE, w, res))
-      frameBox = drawFitted(knit, stage, image, MARGIN) ?? frameBox
-    }
-    if (capturing) {
-      placeCrop()
-      drawCapture(frame)
-    }
-  }
-
-  // ---- capturing: a crop of the frame shown, at a width, into the library ----
-
-  /** The crop's every pixel: as many stitches across as the resolution takes per pixel at most. */
-  const lossless = () => (capRes() === 'original' ? crop.w : losslessWidth(crop.w, aspect))
-  const rows = () => clamp(rowsAt(crop, width, capRes()), MIN_SIZE, MAX_HEIGHT)
-
-  const placeCrop = () => {
-    const kx = frameBox.w / SCREEN_W
-    const ky = frameBox.h / SCREEN_H
-    Object.assign(cropEl.style, {
-      left: `${frameBox.x + crop.x * kx}px`,
-      top: `${frameBox.y + crop.y * ky}px`,
-      width: `${crop.w * kx}px`,
-      height: `${crop.h * ky}px`,
-    })
-  }
-
-  const drawCapture = (frame: Uint8Array) => {
-    captureKnit ??= new KnitRenderer(capturePreview)
-    drawFitted(captureKnit, capturePreview, imageOf(frame, crop, width, rows()).image, 8)
-    const full = lossless()
-    const pct = Math.round((width / full) * 100)
-    capFacts.innerHTML = `<b>${width} × ${rows()}</b> stitches · ${
-      width === full ? 'every pixel' : width < full ? `shrunk to ${pct}%` : `enlarged to ${pct}%`
-    }${full > MAX_WIDTH ? ` <span class="dim">(every pixel is ${full}, over ${MAX_WIDTH} needles)</span>` : ''}`
-    capWidth.value = capWidthNum.value = String(width)
-    everyBtn.disabled = full > MAX_WIDTH || width === full
-  }
-
-  const setWidth = (w: number) => {
-    width = clamp(Math.round(w) || MIN_SIZE, MIN_SIZE, MAX_WIDTH)
-    draw()
-  }
-
-  /** The crop's width as played: as many stitches per pixel as the resolution, if the needles allow. */
-  const playedWidth = () => clamp(Math.round((crop.w * stitchesAcross(capRes())) / SCREEN_W), MIN_SIZE, MAX_WIDTH)
-
-  /** A new crop: its width as played. */
-  const setCrop = (c: Crop) => {
-    crop = c
-    width = playedWidth()
-    draw()
-  }
-
-  /** Paused on the game (not under the games): the frame shown, to capture. */
-  const startCapture = () => {
-    if (capturing || !paused || !frames.length || !picker.hidden) return
-    capturing = true
-    capturePane.hidden = cropEl.hidden = false
-    stage.classList.add('cropping')
-    width = playedWidth()
-    showState()
-    // the stage is narrower now
-    requestAnimationFrame(draw)
-  }
-
-  const endCapture = () => {
-    if (!capturing) return
-    capturing = false
-    capturePane.hidden = cropEl.hidden = true
-    stage.classList.remove('cropping')
-    showState()
-    requestAnimationFrame(draw)
-  }
-
-  /** A point on the stage in pixels of the screen (fractions; outside the frame is clamped). */
-  const toPixel = (e: PointerEvent) => {
-    const r = stage.getBoundingClientRect()
-    return {
-      x: clamp(((e.clientX - r.left - frameBox.x) / frameBox.w) * SCREEN_W, 0, SCREEN_W),
-      y: clamp(((e.clientY - r.top - frameBox.y) / frameBox.h) * SCREEN_H, 0, SCREEN_H),
-    }
-  }
-
-  /** The crop between a fixed corner and a moving one, in whole pixels, at least MIN_SIZE. */
-  const cropBetween = (a: { x: number; y: number }, b: { x: number; y: number }): Crop => {
-    const side = (p: number, q: number, max: number) => {
-      let lo = Math.round(Math.min(p, q))
-      let hi = Math.round(Math.max(p, q))
-      if (hi - lo < MIN_SIZE) {
-        // grow toward the moving corner
-        if (q >= p) hi = Math.min(max, lo + MIN_SIZE)
-        else lo = Math.max(0, hi - MIN_SIZE)
-        if (hi - lo < MIN_SIZE) [lo, hi] = q >= p ? [hi - MIN_SIZE, hi] : [lo, lo + MIN_SIZE]
+    if (res === 'pixels') {
+      if (pixelsCanvas.width !== crop.w || pixelsCanvas.height !== crop.h) {
+        pixelsCanvas.width = crop.w
+        pixelsCanvas.height = crop.h
       }
-      return [lo, hi]
-    }
-    const [x0, x1] = side(a.x, b.x, SCREEN_W)
-    const [y0, y1] = side(a.y, b.y, SCREEN_H)
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
-  }
-
-  stage.addEventListener('pointerdown', (e) => {
-    if (!capturing || e.button !== 0) return
-    e.preventDefault()
-    const t = e.target as HTMLElement
-    const start = toPixel(e)
-    const from = { ...crop }
-    let move: (p: { x: number; y: number }) => void
-    const corner = t.dataset.corner
-    if (corner) {
-      // pull a corner: the opposite one stays
-      const fixed = {
-        x: corner.includes('w') ? from.x + from.w : from.x,
-        y: corner.includes('n') ? from.y + from.h : from.y,
-      }
-      move = (p) => setCrop(cropBetween(fixed, p))
-    } else if (t === cropEl) {
-      move = (p) =>
-        setCrop({
-          ...from,
-          x: clamp(Math.round(from.x + p.x - start.x), 0, SCREEN_W - from.w),
-          y: clamp(Math.round(from.y + p.y - start.y), 0, SCREEN_H - from.h),
-        })
+      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, crop, crop.w, crop.h).image, 0, 0)
+      Object.assign(pixelsCanvas.style, {
+        left: `${box.x}px`,
+        top: `${box.y}px`,
+        width: `${box.w}px`,
+        height: `${box.h}px`,
+      })
     } else {
-      // a new box from here
-      move = (p) => setCrop(cropBetween(start, p))
+      knit ??= new KnitRenderer(canvas)
+      const { w, h } = sizeAt(res)
+      knit.draw(imageOf(frame, crop, w, h).image, W, H, box)
     }
+    zoomPct.textContent = `${Math.round(zoom * 100)}%`
+    if (paused) showCapture()
+  }
+
+  /** Paused: what adding would keep, and why the needles would not take it, if they would not. */
+  const capture = () => {
+    const { w, h } = sizeAt(capRes())
+    const why =
+      w > MAX_WIDTH
+        ? `over the ${MAX_WIDTH} needles: zoom in, or knit it coarser`
+        : h > MAX_HEIGHT
+          ? `over ${MAX_HEIGHT} rows: zoom in`
+          : w < MIN_SIZE || h < MIN_SIZE
+            ? `under ${MIN_SIZE}: zoom out`
+            : ''
+    return { w, h, why }
+  }
+
+  const showCapture = () => {
+    const { w, h, why } = capture()
+    capFacts.innerHTML = `<b>${w} × ${h}</b> stitches${why ? ` <span class="dim">· ${esc(why)}</span>` : ''}`
+    addBtn.disabled = !!why
+  }
+
+  /** Zoom to `z`, the point of the stage at (`sx`, `sy`) (CSS pixels; default its middle) staying put. */
+  const zoomTo = (z: number, sx = stage.clientWidth / 2, sy = stage.clientHeight / 2) => {
+    const next = clamp(z, 1, MAX_ZOOM)
+    const dx = sx - stage.clientWidth / 2
+    const dy = sy - stage.clientHeight / 2
+    // the pixel under the point, before and after
+    const px = center.x + dx / scale.x
+    const py = center.y + dy / scale.y
+    const k = next / zoom
+    zoom = next
+    center = { x: px - dx / (scale.x * k), y: py - dy / (scale.y * k) }
+    draw()
+  }
+
+  const fitView = () => {
+    zoom = 1
+    center = { x: SCREEN_W / 2, y: SCREEN_H / 2 }
+    draw()
+  }
+
+  const onZoomBar = (e: Event) => !!(e.target as HTMLElement).closest('.zoomBar')
+
+  // wheel or pinch zooms at the pointer, a drag pans, a double click shows the whole screen
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      if (!picker.hidden) return
+      e.preventDefault()
+      const r = stage.getBoundingClientRect()
+      const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1)
+      zoomTo(zoom * Math.exp(-delta * 0.002), e.clientX - r.left, e.clientY - r.top)
+    },
+    { passive: false },
+  )
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !picker.hidden || onZoomBar(e)) return
+    e.preventDefault()
+    let last = { x: e.clientX, y: e.clientY }
     stage.setPointerCapture(e.pointerId)
-    const onMove = (m: PointerEvent) => move(toPixel(m))
+    stage.classList.add('panning')
+    const onMove = (m: PointerEvent) => {
+      center = { x: center.x - (m.clientX - last.x) / scale.x, y: center.y - (m.clientY - last.y) / scale.y }
+      last = { x: m.clientX, y: m.clientY }
+      draw()
+    }
+    const end = () => {
+      stage.removeEventListener('pointermove', onMove)
+      stage.classList.remove('panning')
+    }
     stage.addEventListener('pointermove', onMove)
-    stage.addEventListener('pointerup', () => stage.removeEventListener('pointermove', onMove), { once: true })
+    stage.addEventListener('pointerup', end, { once: true })
+    stage.addEventListener('pointercancel', end, { once: true })
+  })
+  stage.addEventListener('dblclick', (e) => {
+    if (picker.hidden && !onZoomBar(e)) fitView()
   })
 
   const keepFrame = (shades: Uint8Array) => {
@@ -417,11 +394,13 @@ export function createPlayView(host: PlayViewHost) {
       ? 'Play on (Space)'
       : 'Pause to capture the frame: crop it, size it, add it to the library (Space)'
     pauseBtn.disabled = !gb || !picker.hidden
-    // the timeline is the game's: not over the games
+    zoomBar.hidden = !gb || !picker.hidden
+    // the timeline and the capture are the game's: not over the games
     scrub.hidden = !paused || !frames.length || !picker.hidden
     if (!scrub.hidden) {
       scrubRange.max = String(frames.length - 1)
       scrubRange.value = String(at)
+      scrubRange.style.setProperty('--p', `${frames.length > 1 ? (at / (frames.length - 1)) * 100 : 100}%`)
       const back = frames.length - 1 - at
       scrubTime.textContent = back ? `−${(back / FPS).toFixed(2)} s · frame −${back}` : 'now'
     }
@@ -438,12 +417,9 @@ export function createPlayView(host: PlayViewHost) {
     // the picker over the game: it stays paused
     if (!gb || p === paused || (!p && !picker.hidden)) return
     paused = p
-    if (!paused) endCapture()
     if (paused) {
       at = frames.length - 1
       audio?.suspend()
-      // pausing is capturing
-      startCapture()
     } else {
       // play goes on from the game's last frame, not the one looked at
       gb.resume()
@@ -463,13 +439,14 @@ export function createPlayView(host: PlayViewHost) {
 
   const save = () => {
     const frame = shown()
-    if (!frame || !capturing) return
-    const height = rows()
+    if (!frame || !paused || !picker.hidden) return
+    const { w, h, why } = capture()
+    if (why) return note(`Not added: ${why}`)
     const state: PatternState = {
-      width,
-      height,
+      width: w,
+      height: h,
       aspect,
-      cells: imageOf(frame, crop, width, height).cells,
+      cells: imageOf(frame, crop, w, h).cells,
       threads: [...threads],
       colors: SLOTS,
     }
@@ -538,17 +515,14 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   const showPicker = (on: boolean) => {
-    // over the games: paused, no capture; back on the paused game: its capture again
+    // over the games: paused; back on the game, paused where it was
+    picker.hidden = !on
     if (on) {
-      endCapture()
-      picker.hidden = false
       setPaused(true)
       renderPicker()
-    } else {
-      picker.hidden = true
-      startCapture()
     }
     showState()
+    draw()
   }
 
   gamesEl.addEventListener('click', (e) => {
@@ -593,8 +567,8 @@ export function createPlayView(host: PlayViewHost) {
       title = game?.title ?? (romTitle(new Uint8Array(rom)) || (from as File).name.replace(/\.[^.]*$/, ''))
       picker.hidden = true
       frames.length = 0
-      endCapture()
-      crop = { ...WHOLE }
+      zoom = 1
+      center = { x: SCREEN_W / 2, y: SCREEN_H / 2 }
       paused = false
       releaseAll()
       audio.resume()
@@ -676,7 +650,7 @@ export function createPlayView(host: PlayViewHost) {
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
-    // Escape closes the palette menu, then leaves the capture, then the view
+    // Escape closes the menus, then the view
     if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden)) {
       e.stopPropagation()
       togglePaletteMenu(false)
@@ -684,7 +658,7 @@ export function createPlayView(host: PlayViewHost) {
       return
     }
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
-    if (capturing && e.key === 'Enter') {
+    if (paused && picker.hidden && e.key === 'Enter') {
       e.preventDefault()
       save()
       return
@@ -692,6 +666,12 @@ export function createPlayView(host: PlayViewHost) {
     if (e.code === 'Space') {
       e.preventDefault()
       if (!e.repeat) setPaused(!paused)
+      return
+    }
+    if (picker.hidden && ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code)) {
+      e.preventDefault()
+      if (e.code === 'Digit0' || e.code === 'Numpad0') fitView()
+      else zoomTo(e.code === 'Equal' || e.code === 'NumpadAdd' ? zoom * ZOOM_STEP : zoom / ZOOM_STEP)
       return
     }
     if (e.code === 'KeyM') {
@@ -751,13 +731,10 @@ export function createPlayView(host: PlayViewHost) {
   })
   pauseBtn.addEventListener('click', () => setPaused(!paused))
   closeBtn.addEventListener('click', () => close())
-  capWidth.min = capWidthNum.min = String(MIN_SIZE)
-  capWidth.max = capWidthNum.max = String(MAX_WIDTH)
-  capWidth.addEventListener('input', () => setWidth(Number(capWidth.value)))
-  capWidthNum.addEventListener('change', () => setWidth(Number(capWidthNum.value)))
-  modal.querySelector('#playCapWholeBtn')!.addEventListener('click', () => setCrop({ ...WHOLE }))
-  everyBtn.addEventListener('click', () => setWidth(lossless()))
-  modal.querySelector('#playCapAddBtn')!.addEventListener('click', save)
+  addBtn.addEventListener('click', save)
+  modal.querySelector('#playZoomInBtn')!.addEventListener('click', () => zoomTo(zoom * ZOOM_STEP))
+  modal.querySelector('#playZoomOutBtn')!.addEventListener('click', () => zoomTo(zoom / ZOOM_STEP))
+  modal.querySelector('#playZoomFitBtn')!.addEventListener('click', fitView)
   scrubRange.addEventListener('input', () => stepTo(Number(scrubRange.value)))
   backBtn.addEventListener('click', () => stepTo(at - 1))
   fwdBtn.addEventListener('click', () => stepTo(at + 1))
@@ -767,7 +744,6 @@ export function createPlayView(host: PlayViewHost) {
   })
   const resized = new ResizeObserver(draw)
   resized.observe(stage)
-  resized.observe(capturePreview)
 
   /** Open: a game left here waits, paused. */
   const open = () => {
@@ -784,7 +760,6 @@ export function createPlayView(host: PlayViewHost) {
   const close = () => {
     if (modal.hidden) return
     setPaused(true)
-    endCapture()
     togglePaletteMenu(false)
     toggleKeys(false)
     cancelAnimationFrame(raf)

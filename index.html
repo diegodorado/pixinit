@@ -300,6 +300,7 @@
               <h3>Here</h3>
               <dl>
                 <dt>Space</dt><dd>Pause to capture, play on</dd>
+                <dt>+ − 0</dt><dd>Zoom in, out, the whole screen (or wheel, drag, double click): what is seen is captured</dd>
                 <dt>← →</dt><dd>Paused: a frame back and on (Shift: ten)</dd>
                 <dt>Enter</dt><dd>Paused: add to the library</dd>
                 <dt>M</dt><dd>Sound on and off</dd>
@@ -316,46 +317,29 @@
           <div class="playStage">
             <canvas id="playCanvas"></canvas>
             <canvas id="playPixels" class="pixels" width="160" height="144" hidden></canvas>
-            <!-- capturing: the part of the frame kept; drag it, pull its corners, or draw a new one -->
-            <div id="playCrop" class="playCrop" hidden>
-              <span class="handle" data-corner="nw"></span>
-              <span class="handle" data-corner="ne"></span>
-              <span class="handle" data-corner="sw"></span>
-              <span class="handle" data-corner="se"></span>
+            <!-- zoom and pan: the part seen is the part a capture keeps -->
+            <div id="playZoomBar" class="zoomBar" hidden>
+              <button id="playZoomOutBtn" data-tooltip="Zoom out (−)" aria-label="Zoom out"><i class="las la-minus"></i></button>
+              <span id="playZoomPct" class="pct"></span>
+              <button id="playZoomInBtn" data-tooltip="Zoom in (+)" aria-label="Zoom in"><i class="las la-plus"></i></button>
+              <button id="playZoomFitBtn" data-tooltip="The whole screen (0)" aria-label="Fit"><i class="las la-expand"></i></button>
             </div>
             <!-- the games that come with pixinit (src/gb-games.ts), each with its credits and license -->
             <div id="playPicker" class="playPicker" hidden>
-              <p class="lead">Pick a game to play it knitted, in your yarns or a palette (above). Pause to step back through the last 3 seconds and capture a frame as a pattern.</p>
+              <p class="lead">Pick a game to play it knitted, in your yarns or a palette (above). Zoom and pan to the part you want, pause, step back through the last 3 seconds, and add the frame to the library as a pattern.</p>
               <div id="playGames" class="games"></div>
               <p class="about">These are homebrew games, made by their authors and shared under their own licenses: each one links its license and its source. The ROMs come from <a href="https://hh.gbdev.io" target="_blank" rel="noopener">Homebrew Hub</a>. The Game Boy is <a href="https://github.com/binji/binjgb" target="_blank" rel="noopener">binjgb</a> by Ben Smith (<a href="gb/LICENSE-binjgb.txt" target="_blank" rel="noopener">MIT</a>).</p>
             </div>
           </div>
-          <!-- the frame shown as a pattern: the crop (on the frame), its width (the rows follow) -->
-          <aside id="playCapture" class="playCapture" hidden>
-            <h3>Capture</h3>
-            <canvas id="playCapturePreview"></canvas>
-            <p id="playCapFacts" class="facts"></p>
-            <label class="field">
-              <span>Width</span>
-              <input id="playCapWidth" type="range" step="1" />
-              <input id="playCapWidthNum" type="number" step="1" />
-            </label>
-            <p class="hint">Drag on the frame to crop: move the box, pull its corners, or draw a new one. The rows follow the width.</p>
-            <div class="do">
-              <button id="playCapWholeBtn">Whole screen</button>
-              <button id="playCapEveryBtn" title="Every pixel of the crop, at the resolution played">Every pixel</button>
-            </div>
-            <span class="spacer"></span>
-            <div class="do">
-              <button id="playCapAddBtn" class="primary" title="Enter">Add to library</button>
-            </div>
-          </aside>
         </div>
         <div id="playScrub" class="playScrub" hidden>
           <button id="playBackBtn" title="A frame back (←, Shift+← ten)"><i class="las la-angle-left"></i></button>
           <input id="playScrubRange" type="range" min="0" step="1" aria-label="Frame" />
           <button id="playFwdBtn" title="A frame on (→, Shift+→ ten)"><i class="las la-angle-right"></i></button>
           <span id="playScrubTime" class="time"></span>
+          <!-- the frame seen, as much of it as is seen, at the resolution shown -->
+          <span id="playCapFacts" class="facts"></span>
+          <button id="playCapAddBtn" class="primary" title="Enter">Add to library</button>
         </div>
       </div>
     </div>
