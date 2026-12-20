@@ -774,6 +774,8 @@ const start = async () => {
     if (!sessionStorage.getItem(STARTED_KEY) && view === 'draw') splash.show()
   }
   updatePatternInfo()
+  // the Play view, opened from the address before the pattern was loaded, had the default yarns
+  playView.yarnsChanged()
 }
 
 const downloadDataUrl = (filename: string, url: string) => {

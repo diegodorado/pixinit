@@ -829,9 +829,19 @@ export function createPlayView(host: PlayViewHost) {
     host.closed()
   }
 
+  /** The pattern on the canvas changed (it loads after this view may have opened): its yarns again. */
+  const yarnsChanged = () => {
+    if (modal.hidden) return
+    readYarns()
+    showPalette()
+    if (!picker.hidden) renderPicker()
+    draw()
+  }
+
   return {
     open,
     close,
+    yarnsChanged,
     get isOpen() {
       return !modal.hidden
     },
