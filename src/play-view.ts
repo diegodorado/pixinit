@@ -118,6 +118,10 @@ export function createPlayView(host: PlayViewHost) {
 
   /** The part of the screen shown and kept, in its pixels: a game's, until another starts. */
   let crop: Crop = { ...WHOLE }
+  /** The crop before rounding to whole pixels: a gesture's small steps add up. */
+  let fine: Crop = { ...WHOLE }
+  /** Where the part shown was drawn on the stage, in CSS pixels. */
+  let shownBox = { x: 0, y: 0, w: 1, h: 1 }
   /** The game of your own playing (kept in the browser), if one is. */
   let own: SavedRom | null = null
 
@@ -248,6 +252,9 @@ export function createPlayView(host: PlayViewHost) {
     const shape = shapeOf(c)
     const fit = Math.min((W - 2 * MARGIN) / shape.w, (H - 2 * MARGIN) / shape.h)
     const box = { x: (W - shape.w * fit) / 2, y: (H - shape.h * fit) / 2, w: shape.w * fit, h: shape.h * fit }
+    shownBox = box
+    stage.classList.toggle('playing', !paused && !!gb && picker.hidden)
+    stage.classList.toggle('cropping', paused && picker.hidden)
     pixelsCanvas.hidden = res !== 'pixels'
     canvas.hidden = res === 'pixels'
     if (res === 'pixels') {
@@ -310,6 +317,7 @@ export function createPlayView(host: PlayViewHost) {
     const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
     t[side] = clamp(Math.round(n) || 0, 0, (across ? SCREEN_W : SCREEN_H) - other - MIN_CROP)
     crop = { x: t.left, y: t.top, w: SCREEN_W - t.left - t.right, h: SCREEN_H - t.top - t.bottom }
+    fine = { ...crop }
     showCrop()
     draw()
   }
@@ -334,10 +342,80 @@ export function createPlayView(host: PlayViewHost) {
     const el = e.target as HTMLInputElement
     if (el.dataset.side) setTrim(el.dataset.side as Side, Number(el.value))
   })
-  modal.querySelector('#playCropWholeBtn')!.addEventListener('click', () => {
+  const wholeCrop = () => {
     crop = { ...WHOLE }
+    fine = { ...WHOLE }
     showCrop()
     draw()
+  }
+  modal.querySelector('#playCropWholeBtn')!.addEventListener('click', wholeCrop)
+
+  /** The crop from `fine`: inside the screen, at least MIN_CROP a side, in whole pixels. */
+  const setFine = (f: Crop) => {
+    const w = clamp(f.w, MIN_CROP, SCREEN_W)
+    const h = clamp(f.h, MIN_CROP, SCREEN_H)
+    fine = { x: clamp(f.x, 0, SCREEN_W - w), y: clamp(f.y, 0, SCREEN_H - h), w, h }
+    const x0 = Math.round(fine.x)
+    const y0 = Math.round(fine.y)
+    crop = {
+      x: x0,
+      y: y0,
+      w: clamp(Math.round(fine.x + fine.w) - x0, MIN_CROP, SCREEN_W - x0),
+      h: clamp(Math.round(fine.y + fine.h) - y0, MIN_CROP, SCREEN_H - y0),
+    }
+    showCrop()
+    draw()
+  }
+
+  /** A point of the stage (client pixels) in pixels of the screen, over the part shown. */
+  const toPixel = (cx: number, cy: number) => {
+    const r = stage.getBoundingClientRect()
+    return {
+      x: fine.x + ((cx - r.left - shownBox.x) / shownBox.w) * fine.w,
+      y: fine.y + ((cy - r.top - shownBox.y) / shownBox.h) * fine.h,
+    }
+  }
+
+  // paused: the wheel or a pinch crops closer or wider about the pixel under the pointer (as a zoom:
+  // the part kept is shown as large as it goes), a drag moves the crop, a double click: all of it
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      if (!paused || !picker.hidden || !gb) return
+      e.preventDefault()
+      const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1)
+      const k = Math.exp(delta * 0.002)
+      const p = toPixel(e.clientX, e.clientY)
+      // as wide as tall as before, in the screen's pixels; the pixel under the pointer stays put
+      const w = clamp(fine.w * k, MIN_CROP, SCREEN_W)
+      const h = clamp(fine.h * k, MIN_CROP, SCREEN_H)
+      const kx = w / fine.w
+      const ky = h / fine.h
+      setFine({ x: p.x - (p.x - fine.x) * kx, y: p.y - (p.y - fine.y) * ky, w, h })
+    },
+    { passive: false },
+  )
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !paused || !picker.hidden || !gb) return
+    e.preventDefault()
+    const from = { ...fine }
+    const per = { x: fine.w / shownBox.w, y: fine.h / shownBox.h }
+    const x0 = e.clientX
+    const y0 = e.clientY
+    stage.setPointerCapture(e.pointerId)
+    stage.classList.add('panning')
+    const onMove = (m: PointerEvent) =>
+      setFine({ ...from, x: from.x - (m.clientX - x0) * per.x, y: from.y - (m.clientY - y0) * per.y })
+    const end = () => {
+      stage.removeEventListener('pointermove', onMove)
+      stage.classList.remove('panning')
+    }
+    stage.addEventListener('pointermove', onMove)
+    stage.addEventListener('pointerup', end, { once: true })
+    stage.addEventListener('pointercancel', end, { once: true })
+  })
+  stage.addEventListener('dblclick', () => {
+    if (paused && picker.hidden && gb) wholeCrop()
   })
 
   const keepFrame = (shades: Uint8Array) => {
@@ -618,6 +696,7 @@ export function createPlayView(host: PlayViewHost) {
       picker.hidden = true
       frames.length = 0
       crop = { ...WHOLE }
+      fine = { ...WHOLE }
       showCrop()
       paused = false
       releaseAll()

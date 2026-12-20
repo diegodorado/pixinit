@@ -1702,6 +1702,13 @@ input.nameField
     flex: 1
     min-width: 0
     overflow: hidden
+    // playing: no pointer over the game; paused: the crop is dragged
+    &.playing > canvas
+      cursor: none
+    &.cropping
+      cursor: grab
+    &.panning
+      cursor: grabbing
     > canvas
       position: absolute
       inset: 0
