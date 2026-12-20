@@ -114,10 +114,11 @@ function asOriginalGameBoy(rom: ArrayBuffer): Uint8Array {
 
 export class GameBoy {
   private e: number
-  private romPtr: number
   private joypad: number
   private leftoverTicks = 0
   private audioStart = 0
+  /** No sound (the game runs on as ever). */
+  muted = false
   /** The shades of the last frame, 0 (lightest) to 3, row by row. */
   readonly frame = new Uint8Array(SCREEN_W * SCREEN_H)
 
@@ -147,13 +148,12 @@ export class GameBoy {
     private onFrame: (shades: Uint8Array) => void,
   ) {
     const data = asOriginalGameBoy(rom)
-    this.romPtr = m._malloc(data.length)
-    m.HEAPU8.set(data, this.romPtr)
-    this.e = m._emulator_new_simple(this.romPtr, data.length, audio.sampleRate, AUDIO_FRAMES, 0)
-    if (!this.e) {
-      m._free(this.romPtr)
-      throw new Error('That is not a Game Boy game')
-    }
+    // the emulator owns the ROM's copy: emulator_delete frees it (so does a failed start, unless
+    // the ROM was refused at once: a copy lost then, never one freed twice)
+    const romPtr = m._malloc(data.length)
+    m.HEAPU8.set(data, romPtr)
+    this.e = m._emulator_new_simple(romPtr, data.length, audio.sampleRate, AUDIO_FRAMES, 0)
+    if (!this.e) throw new Error('That is not a Game Boy game')
     // shade i comes out as red i: the same 4 for the background and both sprite palettes
     for (let type = 0; type < 3; type++) m._emulator_set_bw_palette_simple(this.e, type, ...MARKERS)
     // the buttons are read through the joypad callback
@@ -200,7 +200,7 @@ export class GameBoy {
 
   private pushAudio() {
     const { audio } = this
-    if (audio.state !== 'running') return
+    if (this.muted || audio.state !== 'running') return
     const now = audio.currentTime
     if (this.audioStart < now) this.audioStart = now + AUDIO_LATENCY_SEC
     const samples = new Uint8Array(this.m.HEAPU8.buffer, this.m._get_audio_buffer_ptr(this.e), AUDIO_FRAMES * 2)
@@ -228,7 +228,6 @@ export class GameBoy {
     const { m } = this
     m._emulator_delete(this.e)
     m._joypad_delete(this.joypad)
-    m._free(this.romPtr)
   }
 }
 
