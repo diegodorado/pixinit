@@ -737,8 +737,8 @@ const setCurrent = (id: string | null) => {
 const patternState = (): PatternState => ({ width, height, aspect, cells, threads, colors })
 
 /** The canvas into the library (not while importing: Done decides where it goes). */
-const keepInLibrary = () => {
-  if (importDialog.isOpen) return
+const keepInLibrary = (imported = false) => {
+  if (importDialog.isOpen && !imported) return
   if (current === null) {
     // a blank new canvas isn't kept: it joins on the first stroke that draws something
     if (cells.every((c) => c === 0)) return
@@ -1471,17 +1471,19 @@ const viewClosed = (id: ViewId) => {
  * named after the picture; yarns taken from the picture join the catalog.
  */
 const finishImport = () => {
-  // imported: draw on it
-  returnTo = 'draw'
+  // imported: home, on it
+  returnTo = HOME
   setCurrent(null)
   if (importedImage?.settings.yarns === 'picture' || importDialog.indexed) threads.slice(0, colors).forEach(addYarn)
   paletteIndex = Math.min(paletteIndex, colors - 1)
   updateColorsUI()
-  importDialog.close()
   // the picture is let go: the stitches are the pattern now (Import picks a new one)
   importedImage = null
   showSize()
   showPattern()
+  // kept now (not after the usual pause): closed, the import goes home, which shows its pattern
+  keepInLibrary(true)
+  importDialog.close()
 }
 
 /** Take back the import (or the change that opened the dialog). */
