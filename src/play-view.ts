@@ -6,7 +6,7 @@ import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
 import { PALETTES, paletteById } from './gb-palettes.ts'
 import { hexToOklch } from './color.ts'
-import { type Crop, losslessWidth, rowsFor, sampleFrame } from './frame.ts'
+import { type Crop, losslessWidth, rowsFor, rowsPixelForPixel, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library } from './library.ts'
 import { MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, SLOTS, toRgba, type PatternState } from './pattern.ts'
@@ -30,14 +30,15 @@ const SOUND_KEY = 'pixinit.play.sound'
 
 /**
  * How the screen is shown: its pixels as they are, or knitted with every pixel (`aspect` stitches
- * across per pixel), at the needle bed's width, or at half of every pixel.
+ * across per pixel), at the Game Boy's own 160 x 144 (a stitch a pixel: taller than the screen, as
+ * stitches are), or at half of every pixel.
  */
-type Res = 'pixels' | 'every' | 'bed' | 'half'
-const RESES: Res[] = ['pixels', 'every', 'bed', 'half']
+type Res = 'pixels' | 'every' | 'original' | 'half'
+const RESES: Res[] = ['pixels', 'every', 'original', 'half']
 const RES_INFO: Record<Res, string> = {
   pixels: 'The screen as it is: square pixels, not knitted',
   every: 'Knitted, every pixel: 3 stitches across for 2 pixels',
-  bed: 'Knitted as wide as the needle bed',
+  original: "Knitted at the Game Boy's own resolution: a stitch a pixel, a row a row (taller than the screen)",
   half: 'Knitted coarse: half the stitches of every pixel',
 }
 
@@ -223,8 +224,14 @@ export function createPlayView(host: PlayViewHost) {
   /** Stitches across the whole screen is knitted in, at a resolution (`pixels`: every pixel). */
   const stitchesAcross = (r: Res) => {
     const every = losslessWidth(SCREEN_W, aspect)
-    return r === 'bed' ? Math.min(MAX_WIDTH, every) : r === 'half' ? Math.round(every / 2) : every
+    return r === 'original' ? SCREEN_W : r === 'half' ? Math.round(every / 2) : every
   }
+
+  /** Rows for `c` at `w` stitches across: the screen's shape, or (the original) a row per row. */
+  const rowsAt = (c: Crop, w: number, r: Res) => (r === 'original' ? rowsPixelForPixel(c, w) : rowsFor(c, w, aspect))
+
+  /** What a capture follows: the resolution played (the pixels as they are: every pixel). */
+  const capRes = (): Res => (res === 'pixels' ? 'every' : res)
 
   /** The screen's pixels as they are, square, fitted on the stage; where they went. */
   const drawPixels = (frame: Uint8Array) => {
@@ -254,7 +261,7 @@ export function createPlayView(host: PlayViewHost) {
       knit ??= new KnitRenderer(canvas)
       // the whole screen, its rows following its width (the screen's shape)
       const w = stitchesAcross(res)
-      const { image } = imageOf(frame, WHOLE, w, rowsFor(WHOLE, w, aspect))
+      const { image } = imageOf(frame, WHOLE, w, rowsAt(WHOLE, w, res))
       frameBox = drawFitted(knit, stage, image, MARGIN) ?? frameBox
     }
     if (capturing) {
@@ -265,8 +272,9 @@ export function createPlayView(host: PlayViewHost) {
 
   // ---- capturing: a crop of the frame shown, at a width, into the library ----
 
-  const lossless = () => losslessWidth(crop.w, aspect)
-  const rows = () => clamp(rowsFor(crop, width, aspect), MIN_SIZE, MAX_HEIGHT)
+  /** The crop's every pixel: as many stitches across as the resolution takes per pixel at most. */
+  const lossless = () => (capRes() === 'original' ? crop.w : losslessWidth(crop.w, aspect))
+  const rows = () => clamp(rowsAt(crop, width, capRes()), MIN_SIZE, MAX_HEIGHT)
 
   const placeCrop = () => {
     const kx = frameBox.w / SCREEN_W
@@ -297,8 +305,7 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   /** The crop's width as played: as many stitches per pixel as the resolution, if the needles allow. */
-  const playedWidth = () =>
-    clamp(Math.round((crop.w * stitchesAcross(res === 'pixels' ? 'every' : res)) / SCREEN_W), MIN_SIZE, MAX_WIDTH)
+  const playedWidth = () => clamp(Math.round((crop.w * stitchesAcross(capRes())) / SCREEN_W), MIN_SIZE, MAX_WIDTH)
 
   /** A new crop: its width as played. */
   const setCrop = (c: Crop) => {
@@ -400,7 +407,7 @@ export function createPlayView(host: PlayViewHost) {
     titleEl.textContent = title
     resEl.innerHTML = RESES.map((r) => {
       const w = stitchesAcross(r)
-      const label = r === 'pixels' ? 'Pixels' : `${w}×${rowsFor(WHOLE, w, aspect)}`
+      const label = r === 'pixels' ? 'Pixels' : `${w}×${rowsAt(WHOLE, w, r)}`
       return `<button data-res="${r}"${r === res ? ' class="selected"' : ''} title="${esc(RES_INFO[r])}">${label}</button>`
     }).join('')
     soundBtn.innerHTML = sound ? '<i class="las la-volume-up"></i>' : '<i class="las la-volume-mute"></i>'

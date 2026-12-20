@@ -15,6 +15,9 @@ export const losslessWidth = (cropW: number, aspect: number) => Math.round(cropW
 export const rowsFor = (crop: Crop, width: number, aspect: number) =>
   Math.max(1, Math.round((crop.h * width) / (crop.w * aspect)))
 
+/** Rows of stitches at `width` across when each pixel is as many rows as stitches (taller than the crop). */
+export const rowsPixelForPixel = (crop: Crop, width: number) => Math.max(1, Math.round((crop.h * width) / crop.w))
+
 /** Per output cell along one side, the source pixels it covers and how much of each. */
 function spans(start: number, size: number, n: number): [number, number][][] {
   const step = size / n

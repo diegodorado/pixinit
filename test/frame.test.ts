@@ -2,7 +2,7 @@
 // Run: yarn test
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { losslessWidth, rowsFor, sampleFrame } from '../src/frame.ts'
+import { losslessWidth, rowsFor, rowsPixelForPixel, sampleFrame } from '../src/frame.ts'
 
 test('every pixel of the screen at 1.5: 240 x 144', () => {
   const crop = { x: 0, y: 0, w: 160, h: 144 }
@@ -30,4 +30,12 @@ test('shrinking keeps the shade covering most', () => {
   const out = sampleFrame(Uint8Array.from([0, 0, 3]), 3, { x: 0, y: 0, w: 3, h: 1 }, 2, 1)
   // second cell: half of pixel 1 (0), all of pixel 2 (3)
   assert.deepEqual([...out], [0, 3])
+})
+
+test("the Game Boy's own resolution: a stitch a pixel, a row a row", () => {
+  const crop = { x: 0, y: 0, w: 160, h: 144 }
+  assert.equal(rowsPixelForPixel(crop, 160), 144)
+  // half: half the rows
+  assert.equal(rowsPixelForPixel(crop, 80), 72)
+  assert.equal(rowsPixelForPixel({ x: 10, y: 0, w: 40, h: 30 }, 40), 30)
 })
