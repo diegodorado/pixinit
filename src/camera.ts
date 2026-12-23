@@ -20,7 +20,8 @@ export interface Camera {
 /** `frame` is called at every new frame drawn on the canvas. */
 export function createCamera(frame: () => void): Camera {
   const canvas = document.createElement('canvas')
-  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  // drawn on by the GPU (from the video, fast); the importer draws it smaller before reading it
+  const context = canvas.getContext('2d')!
   const video = document.createElement('video')
   video.muted = true
   video.playsInline = true
@@ -65,7 +66,12 @@ export function createCamera(frame: () => void): Camera {
     stop()
     const mine = run
     const s = await navigator.mediaDevices.getUserMedia({
-      video: id ? { deviceId: { exact: id } } : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
+      // the importer works a picture at 384 pixels on its long side: more is copied for nothing
+      video: {
+        ...(id ? { deviceId: { exact: id } } : { facingMode: 'user' }),
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+      },
       audio: false,
     })
     // stopped (or started again) while asking
