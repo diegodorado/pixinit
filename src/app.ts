@@ -336,8 +336,14 @@ const importImage = (src: string, name: string, done?: () => void) => {
 
 // ---- the camera as the picture: live in the importer until snapped (camera.ts) ----
 
-/** While live, a new palette (and yarns) this often: at every frame they would flicker. */
-const CAMERA_REPALETTE_MS = 1000
+/**
+ * While live, the palette (and yarns) is held: a new one changes every yarn a little, and each
+ * stitch's grain is seeded by its color, so the whole fabric would jump. Only while the camera
+ * settles (its exposure) is it made again, every so often; then on Snap, or a setting changed.
+ */
+const CAMERA_SETTLE_MS = 1500
+const CAMERA_SETTLE_EVERY_MS = 300
+let cameraStart = 0
 let cameraPalette = 0
 
 const camera = createCamera(() => {
@@ -348,7 +354,8 @@ const camera = createCamera(() => {
   held.detection = null
   held.detectionNote = undefined
   const now = performance.now()
-  const repalette = !camera.live || now - cameraPalette > CAMERA_REPALETTE_MS
+  const settling = now - cameraStart < CAMERA_SETTLE_MS
+  const repalette = !camera.live || (settling && now - cameraPalette > CAMERA_SETTLE_EVERY_MS)
   if (repalette) cameraPalette = now
   importDialog.pictureChanged(repalette)
 })
@@ -449,7 +456,7 @@ const openCamera = async (deviceId?: string) => {
       settings: loadSettings(false),
       detection: null,
     }
-    cameraPalette = performance.now()
+    cameraStart = cameraPalette = performance.now()
     importDialog.open(true)
     importDialog.introduce()
   }
