@@ -2343,3 +2343,8 @@ input.nameField
     transition: opacity 2s ease-in-out
   &[hidden]
     display: none
+
+// the stitch switcher: a check by the stitch in use
+.stitchPick li
+  &[aria-checked=false] .short i
+    visibility: hidden

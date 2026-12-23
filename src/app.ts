@@ -12,6 +12,7 @@ import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
 import { type Held, imageChanged, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
 import { createCamera } from './camera.ts'
+import { mountStitchMenu } from './stitch-menu.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
 import { createSplash } from './splash.ts'
@@ -1828,6 +1829,8 @@ const init = () => {
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
   // always a new picture: pick it, then its import view
   importViewBtn.addEventListener('click', () => setView('picture'))
+  mountStitchMenu($('homeStitch'))
+  mountStitchMenu($('drawStitch'))
   // where the picture comes from: the header's File | Camera, or the empty view's two choices
   importDialog.el.addEventListener('click', (e) => {
     const source = (e.target as HTMLElement).closest<HTMLElement>('[data-source]')?.dataset.source
