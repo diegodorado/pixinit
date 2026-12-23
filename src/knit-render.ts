@@ -1,32 +1,166 @@
 // The knitted look drawn once per change: one quad, the pattern as a texture, no animation loop.
-// Used by every knitted view. Three stitches to choose from, for the whole app (a setting kept
-// in the browser): changed, every knitted view on the page draws itself again with it.
-import classicShader from './knit-classic.frag?raw'
-import woolShader from './knit-wool.frag?raw'
-import roundShader from './knit-round.frag?raw'
+// Used by every knitted view. How the stitches look is one setting for the whole app (kept in
+// the browser): a preset (Classic, the first shader; Wool; Round) or your own (Custom). Changed,
+// every knitted view on the page draws itself again with it.
+import knitShader from './knit.frag?raw'
 
-export const STITCHES = {
-  classic: { label: 'Classic', hint: 'The first one: fibers and blotches across the fabric', shader: classicShader },
-  wool: { label: 'Wool', hint: 'Fibers and grain in each stitch', shader: woolShader },
-  round: { label: 'Round', hint: 'Rounder stitches, with soft edges', shader: roundShader },
-} as const
-export type Stitch = keyof typeof STITCHES
+/** The stitch's parts, each a uniform of knit.frag (u_<name>). */
+export interface StitchParams {
+  round: number
+  edges: number
+  fibers: number
+  grain: number
+  blotches: number
+  variation: number
+  wobble: number
+  brightness: number
+}
+const PARAM_NAMES: (keyof StitchParams)[] = [
+  'round',
+  'edges',
+  'fibers',
+  'grain',
+  'blotches',
+  'variation',
+  'wobble',
+  'brightness',
+]
+
+/** The sliders: each part's range, and what its ends mean. */
+export const PARAM_INFO: Record<
+  keyof StitchParams,
+  { label: string; min: number; max: number; step: number; hint: string }
+> = {
+  round: {
+    label: 'Roundness',
+    min: 0,
+    max: 0.3,
+    step: 0.01,
+    hint: 'How much the V bends at its tip instead of folding',
+  },
+  edges: { label: 'Edges', min: 0, max: 1, step: 0.01, hint: "A soft rim that rounds each leg's ends" },
+  fibers: {
+    label: 'Fibers',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    hint: 'Across the whole fabric (0) or each stitch its own (1)',
+  },
+  grain: {
+    label: 'Grain',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    hint: 'Coarse, across the fabric (0), or fine, in each stitch (1)',
+  },
+  blotches: { label: 'Blotches', min: 0, max: 1, step: 0.01, hint: 'Large light and dark patches across the fabric' },
+  variation: {
+    label: 'Variation',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    hint: 'Each stitch a little lighter or darker than its neighbors',
+  },
+  wobble: {
+    label: 'Wobble',
+    min: 0,
+    max: 1,
+    step: 0.01,
+    hint: 'A perfect grid (0), or bent: rows sag, columns lean (1)',
+  },
+  brightness: { label: 'Brightness', min: 0.5, max: 1.6, step: 0.01, hint: 'Lighter or darker overall' },
+}
+
+/** The earlier shaders, exactly. */
+export const PRESETS = {
+  classic: {
+    label: 'Classic',
+    hint: 'The first one: fibers and blotches across the fabric',
+    params: { round: 0, edges: 0, fibers: 0, grain: 0, blotches: 1, variation: 0, wobble: 0, brightness: 1 },
+  },
+  wool: {
+    label: 'Wool',
+    hint: 'Fibers and grain in each stitch',
+    params: { round: 0, edges: 0, fibers: 1, grain: 1, blotches: 0, variation: 1, wobble: 0, brightness: 1 },
+  },
+  round: {
+    label: 'Round',
+    hint: 'Rounder stitches, with soft edges',
+    // 0.52 / 0.47: as bright as Wool with the edges' rims
+    params: {
+      round: 0.12,
+      edges: 1,
+      fibers: 1,
+      grain: 1,
+      blotches: 0,
+      variation: 1,
+      wobble: 0,
+      brightness: 0.52 / 0.47,
+    },
+  },
+} as const satisfies Record<string, { label: string; hint: string; params: StitchParams }>
+export type Preset = keyof typeof PRESETS
+/** What the setting is: a preset, or your own. */
+export type StitchChoice = Preset | 'custom'
 
 const STITCH_KEY = 'pixinit.stitch'
-const saved = localStorage.getItem(STITCH_KEY)
-let stitch: Stitch = saved && saved in STITCHES ? (saved as Stitch) : 'round'
+interface Saved {
+  choice: StitchChoice
+  custom: StitchParams | null
+}
+const load = (): Saved => {
+  const raw = localStorage.getItem(STITCH_KEY)
+  // a preset's name: the switcher before its sliders
+  if (raw && raw in PRESETS) return { choice: raw as Preset, custom: null }
+  try {
+    const saved = JSON.parse(raw ?? '') as Saved
+    if (saved.choice === 'custom' ? saved.custom : saved.choice in PRESETS)
+      return { choice: saved.choice, custom: saved.custom ? { ...PRESETS.round.params, ...saved.custom } : null }
+  } catch {}
+  return { choice: 'round', custom: null }
+}
+let saved = load()
+const paramsOf = (choice: StitchChoice): StitchParams =>
+  choice === 'custom' ? (saved.custom ?? PRESETS.round.params) : PRESETS[choice].params
+let params: StitchParams = { ...paramsOf(saved.choice) }
 
-/** Every renderer on the page, to draw again when the stitch changes. */
+/** Every renderer on the page, to draw again when the stitch changes; and who shows the setting. */
 const renderers = new Set<KnitRenderer>()
+const listeners = new Set<() => void>()
+let redrawFrame = 0
+const changed = () => {
+  // once per frame, however fast a slider moves
+  cancelAnimationFrame(redrawFrame)
+  redrawFrame = requestAnimationFrame(() => {
+    for (const r of renderers) r.redraw()
+  })
+  for (const f of listeners) f()
+}
 
-export const currentStitch = () => stitch
+export const stitchParams = (): Readonly<StitchParams> => params
+/** The choice kept (a preset, or Custom). */
+export const stitchChoice = () => saved.choice
+export const onStitchChange = (f: () => void) => listeners.add(f)
+/** Whether there are settings of your own to go back to. */
+export const hasCustom = () => saved.custom !== null
+const keep = () => localStorage.setItem(STITCH_KEY, JSON.stringify(saved))
 
-/** The stitch for every knitted view; `keep` false: only tried (shown, not kept for next time). */
-export const setStitch = (next: Stitch, keep = true) => {
-  if (keep) localStorage.setItem(STITCH_KEY, next)
-  if (next === stitch) return
-  stitch = next
-  for (const r of renderers) r.redraw()
+/** A preset or your own; `keepIt` false: only tried (shown, until another is set). */
+export const applyPreset = (choice: StitchChoice, keepIt = true) => {
+  params = { ...paramsOf(choice) }
+  if (keepIt) {
+    saved = { ...saved, choice }
+    keep()
+  }
+  changed()
+}
+
+/** One part moved: the setting is your own now (Custom), kept. */
+export const setStitchParam = (name: keyof StitchParams, value: number) => {
+  params = { ...params, [name]: value }
+  saved = { choice: 'custom', custom: { ...params } }
+  keep()
+  changed()
 }
 
 const VERTEX = `
@@ -37,11 +171,9 @@ void main() { gl_Position = vec4(a_position, 0.0, 1.0); }
 export class KnitRenderer {
   private gl: WebGLRenderingContext
   private texture: WebGLTexture
-  private uniforms!: Record<'resolution' | 'texResolution' | 'tex' | 'origin' | 'size', WebGLUniformLocation | null>
-  /** Each stitch's program, made the first time it's drawn with. */
-  private programs = new Map<Stitch, WebGLProgram>()
-  private stitch: Stitch | null = null
-  /** The last draw, to draw again with another stitch. */
+  private uniforms: Record<'resolution' | 'texResolution' | 'tex' | 'origin' | 'size', WebGLUniformLocation | null>
+  private paramUniforms: Record<keyof StitchParams, WebGLUniformLocation | null>
+  /** The last draw, to draw again when the stitch changes. */
   private last: Parameters<KnitRenderer['draw']> | null = null
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -61,32 +193,19 @@ export class KnitRenderer {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     // the pattern's first row at the top (GL counts rows from the bottom)
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
-    this.useStitch(stitch)
-    renderers.add(this)
-  }
-
-  /** Draw with `s` from now on (its program made the first time). */
-  private useStitch(s: Stitch) {
-    if (this.stitch === s) return
-    const { gl } = this
-    let program = this.programs.get(s)
-    if (!program) {
-      program = gl.createProgram()!
-      for (const [type, src] of [
-        [gl.VERTEX_SHADER, VERTEX],
-        [gl.FRAGMENT_SHADER, STITCHES[s].shader],
-      ] as const) {
-        const shader = gl.createShader(type)!
-        gl.shaderSource(shader, src)
-        gl.compileShader(shader)
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`Shader: ${gl.getShaderInfoLog(shader)}`)
-        gl.attachShader(program, shader)
-      }
-      gl.linkProgram(program)
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Shader: ${gl.getProgramInfoLog(program)}`)
-      this.programs.set(s, program)
+    const program = gl.createProgram()!
+    for (const [type, src] of [
+      [gl.VERTEX_SHADER, VERTEX],
+      [gl.FRAGMENT_SHADER, knitShader],
+    ] as const) {
+      const shader = gl.createShader(type)!
+      gl.shaderSource(shader, src)
+      gl.compileShader(shader)
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(`Shader: ${gl.getShaderInfoLog(shader)}`)
+      gl.attachShader(program, shader)
     }
-    this.stitch = s
+    gl.linkProgram(program)
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(`Shader: ${gl.getProgramInfoLog(program)}`)
     gl.useProgram(program)
     const position = gl.getAttribLocation(program, 'a_position')
     gl.enableVertexAttribArray(position)
@@ -98,6 +217,10 @@ export class KnitRenderer {
       origin: gl.getUniformLocation(program, 'u_origin'),
       size: gl.getUniformLocation(program, 'u_size'),
     }
+    this.paramUniforms = Object.fromEntries(
+      PARAM_NAMES.map((n) => [n, gl.getUniformLocation(program, `u_${n}`)]),
+    ) as Record<keyof StitchParams, WebGLUniformLocation | null>
+    renderers.add(this)
   }
 
   /** The last picture again, with the stitch now chosen. */
@@ -126,7 +249,6 @@ export class KnitRenderer {
     dpr = window.devicePixelRatio || 1,
   ) {
     this.last = [pattern, cssW, cssH, rect, dpr]
-    this.useStitch(stitch)
     const { gl, canvas } = this
     const w = Math.max(1, Math.round(cssW * dpr))
     const h = Math.max(1, Math.round(cssH * dpr))
@@ -145,6 +267,7 @@ export class KnitRenderer {
     // GL counts rows from the bottom
     gl.uniform2f(this.uniforms.origin, rect.x * dpr, h - (rect.y + rect.h) * dpr)
     gl.uniform2f(this.uniforms.size, rect.w * dpr, rect.h * dpr)
+    for (const n of PARAM_NAMES) gl.uniform1f(this.paramUniforms[n], params[n])
     gl.drawArrays(gl.TRIANGLES, 0, 6)
   }
 }

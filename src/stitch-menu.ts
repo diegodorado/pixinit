@@ -1,59 +1,95 @@
-// The stitch switcher (a button and its menu), for any bar: hovering a stitch shows every knitted
-// view in it for a moment, clicking keeps it. The same setting wherever it is (knit-render.ts).
-import { currentStitch, STITCHES, type Stitch, setStitch } from './knit-render.ts'
+// The stitch panel (a button and what it opens), for any bar: the presets (hovering one shows
+// every knitted view in it for a moment, clicking keeps it) and a slider for each part of the
+// stitch (moved, the setting is your own: Custom). The same setting wherever it is (knit-render.ts).
+import {
+  applyPreset,
+  hasCustom,
+  onStitchChange,
+  PARAM_INFO,
+  PRESETS,
+  type StitchChoice,
+  type StitchParams,
+  setStitchParam,
+  stitchChoice,
+  stitchParams,
+} from './knit-render.ts'
 
-/** Every switcher on the page, to show the stitch picked in any of them. */
-const menus: (() => void)[] = []
+const CHOICES: StitchChoice[] = [...(Object.keys(PRESETS) as StitchChoice[]), 'custom']
+const labelOf = (c: StitchChoice) => (c === 'custom' ? 'Custom' : PRESETS[c].label)
+const hintOf = (c: StitchChoice) => (c === 'custom' ? 'Your own: the sliders as you left them' : PRESETS[c].hint)
+const PARAMS = Object.keys(PARAM_INFO) as (keyof StitchParams)[]
+
+/** A slider's value as shown: two decimals, as plain as it can be. */
+const shown = (v: number) => `${Math.round(v * 100) / 100}`
 
 export function mountStitchMenu(anchor: HTMLElement) {
   anchor.classList.add('anchor', 'stitchPick')
   anchor.innerHTML = `<button class="act" title="How the stitches look, everywhere"><i class="las la-mitten"></i> <span class="label"></span> <i class="las la-angle-down caret"></i></button>
-<ul class="dropdown" role="menu" hidden>${(Object.keys(STITCHES) as Stitch[])
-    .map(
-      (s) =>
-        `<li role="menuitemradio" data-stitch="${s}" title="${STITCHES[s].hint}"><span class="short"><i class="las la-check"></i></span>${STITCHES[s].label}</li>`,
-    )
-    .join('')}</ul>`
-  const button = anchor.querySelector('button')!
-  const menu = anchor.querySelector('ul')!
+<div class="stitchPane" hidden>
+  <div class="presets">${CHOICES.map((c) => `<button data-choice="${c}" title="${hintOf(c)}">${labelOf(c)}</button>`).join('')}</div>
+  <ul class="params">${PARAMS.map((n) => {
+    const k = PARAM_INFO[n]
+    return `<li title="${k.hint}"><span class="name">${k.label}</span><input type="range" data-param="${n}" min="${k.min}" max="${k.max}" step="${k.step}" /><span class="value" data-value="${n}"></span></li>`
+  }).join('')}</ul>
+</div>`
+  const button = anchor.querySelector<HTMLButtonElement>(':scope > button')!
+  const pane = anchor.querySelector<HTMLElement>('.stitchPane')!
+  const presets = pane.querySelector<HTMLElement>('.presets')!
   const label = anchor.querySelector('.label')!
 
+  /** The setting kept on the button and the presets; the sliders show what's drawn. */
   const show = () => {
-    label.textContent = STITCHES[currentStitch()].label
-    for (const li of menu.querySelectorAll<HTMLElement>('li'))
-      li.ariaChecked = `${li.dataset.stitch === currentStitch()}`
+    const choice = stitchChoice()
+    const params = stitchParams()
+    label.textContent = labelOf(choice)
+    for (const b of presets.querySelectorAll<HTMLButtonElement>('[data-choice]')) {
+      b.classList.toggle('selected', b.dataset.choice === choice)
+      // Custom: once a slider was moved
+      if (b.dataset.choice === 'custom') b.disabled = !hasCustom()
+    }
+    for (const input of pane.querySelectorAll<HTMLInputElement>('[data-param]')) {
+      const n = input.dataset.param as keyof StitchParams
+      input.value = `${params[n]}`
+      pane.querySelector(`[data-value="${n}"]`)!.textContent = shown(params[n])
+    }
   }
-  /** The stitch kept: what a preview goes back to. */
-  let kept = currentStitch()
-  const toggle = (open = menu.hidden) => {
-    menu.hidden = !open
+
+  const toggle = (open = pane.hidden) => {
+    pane.hidden = !open
     button.classList.toggle('open', open)
-    if (!open && currentStitch() !== kept) setStitch(kept, false)
+    // a preset only hovered: back to the one kept
+    if (!open) applyPreset(stitchChoice(), false)
   }
   button.addEventListener('click', (e) => {
     e.stopPropagation()
-    kept = currentStitch()
     toggle()
   })
-  menu.addEventListener('mouseover', (e) => {
-    const s = (e.target as HTMLElement).closest<HTMLElement>('[data-stitch]')?.dataset.stitch as Stitch | undefined
-    if (s) setStitch(s, false)
+  // inside the pane, a click doesn't close it
+  pane.addEventListener('click', (e) => e.stopPropagation())
+  const choiceAt = (e: Event) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-choice]')
+    return b && !b.disabled ? (b.dataset.choice as StitchChoice) : null
+  }
+  presets.addEventListener('mouseover', (e) => {
+    const c = choiceAt(e)
+    if (c) applyPreset(c, false)
   })
-  menu.addEventListener('mouseleave', () => setStitch(kept, false))
-  menu.addEventListener('click', (e) => {
-    e.stopPropagation()
-    const s = (e.target as HTMLElement).closest<HTMLElement>('[data-stitch]')?.dataset.stitch as Stitch | undefined
-    if (!s) return
-    kept = s
-    setStitch(s)
-    toggle(false)
-    for (const m of menus) m()
+  presets.addEventListener('mouseleave', () => applyPreset(stitchChoice(), false))
+  presets.addEventListener('click', (e) => {
+    const c = choiceAt(e)
+    if (c) applyPreset(c)
   })
-  // a click elsewhere or Escape closes it (and takes back a stitch only hovered)
-  document.addEventListener('click', () => toggle(false))
+  pane.addEventListener('input', (e) => {
+    const input = e.target as HTMLInputElement
+    if (input.dataset.param) setStitchParam(input.dataset.param as keyof StitchParams, Number(input.value))
+  })
+  // a click elsewhere or Escape closes it
+  document.addEventListener('click', () => {
+    if (!pane.hidden) toggle(false)
+  })
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !menu.hidden) toggle(false)
+    if (e.key === 'Escape' && !pane.hidden) toggle(false)
   })
-  menus.push(show)
+  onStitchChange(show)
   show()
 }
