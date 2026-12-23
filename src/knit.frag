@@ -51,6 +51,20 @@ float fbm( vec2 p )
     return f/0.984375;
 }
 
+// the V: each column shifted by a triangle wave (0 at the stitch's sides, 0.5 in its middle),
+// smoothed so it bends at its tip and its sides instead of folding (ROUND_V: 0 is the sharp V)
+const float ROUND_V = 0.12;
+float softTriangle(float x) {
+  return 0.25 - asin((1.0 - ROUND_V) * cos(2.0 * PI * x)) / (4.0 * asin(1.0 - ROUND_V));
+}
+
+// each leg's corners: a rounded box in stitch widths (b its half size, r its corners' radius);
+// negative inside
+float roundedBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
 vec2 rotate(vec2 v, float a) {
 	float s = sin(a);
 	float c = cos(a);
@@ -71,7 +85,7 @@ void main() {
   st *= u_tex0Resolution;      // Scale up the space by 3
 
   vec2 _st = fract(st); // Wrap around 1.0
-  st.y += 0.5*min(_st.x,1.-_st.x) - 0.125;
+  st.y += 0.5*softTriangle(_st.x) - 0.125;
 
   _st = fract(st); // Wrap around 1.0
 
@@ -81,6 +95,15 @@ void main() {
   float _x = 0.4 +  sqrt(abs(cos(_st.x*PI)*sin(_st.x*PI)));
   float _y = 0.4 +  sqrt(abs(sin(_st.y*PI)));
   color = vec3(0.1) + vec3( _x*_y);
+  // the legs' ends rounded: in stitch widths (a stitch is cell.y / cell.x widths tall), each leg
+  // half a stitch wide, its corners darkened as the gaps between legs are
+  vec2 cell = u_size / u_tex0Resolution;
+  float tall = cell.y / cell.x;
+  vec2 leg = vec2((fract(_st.x * 2.0) - 0.5) * 0.5, (_st.y - 0.5) * tall);
+  // a soft rim inside each leg, following its rounded outline: its corners fall off sooner than
+  // its sides, as a loop of yarn's would
+  float edge = roundedBox(leg, vec2(0.25, 0.5 * tall), 0.2);
+  color *= mix(0.55, 1.0, smoothstep(0.02, -0.12, edge));
 
   // add whool fibers effect. In the stitch's own coordinates (_st), from a seed of the stitch and
   // its color: each stitch differs, and its fibers change only when its color does (noise across
@@ -93,8 +116,8 @@ void main() {
   float fiber = 0.8 + 0.6 * fbm( fiberDir*_st + offset );
   color *= vec3(fiber);
   // the grain, also per stitch, and each stitch a little lighter or darker; 0.47 keeps the old
-  // shader's average brightness
-  color *= 0.47 * (0.8 + 0.4 * fbm( _st * 3.0 + offset.yx ));
+  // shader's average brightness (0.52 with the legs' rims)
+  color *= 0.52 * (0.8 + 0.4 * fbm( _st * 3.0 + offset.yx ));
   color *= 0.82 + 0.36 * fract(seed * 7.3);
 
   gl_FragColor = pixel*vec4(color,1.0);
