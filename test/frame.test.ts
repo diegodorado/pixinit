@@ -39,3 +39,27 @@ test("the Game Boy's own resolution: a stitch a pixel, a row a row", () => {
   assert.equal(rowsPixelForPixel(crop, 80), 72)
   assert.equal(rowsPixelForPixel({ x: 10, y: 0, w: 40, h: 30 }, 40), 30)
 })
+
+test('a crop on the stitch grid keeps the same stitches as the whole screen', () => {
+  // a random screen, as 240 x 144 (a stitch 2/3 of a pixel wide) and as 120 x 72 (4/3 x 2)
+  let seed = 7
+  const shades = Uint8Array.from({ length: 160 * 144 }, () => {
+    seed = (seed * 16807) % 2147483647
+    return seed % 4
+  })
+  for (const [across, down] of [
+    [240, 144],
+    [120, 72],
+  ]) {
+    const gx = 160 / across
+    const gy = 144 / down
+    const whole = sampleFrame(shades, 160, { x: 0, y: 0, w: 160, h: 144 }, across, down)
+    // stitches 7..90 across, 5..60 down
+    const [x0, x1, y0, y1] = [7, 90, 5, 60]
+    const crop = { x: x0 * gx, y: y0 * gy, w: (x1 - x0) * gx, h: (y1 - y0) * gy }
+    const part = sampleFrame(shades, 160, crop, x1 - x0, y1 - y0)
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++)
+        assert.equal(part[(y - y0) * (x1 - x0) + (x - x0)], whole[y * across + x], `${across}: ${x}, ${y}`)
+  }
+})

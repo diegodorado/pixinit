@@ -11,6 +11,7 @@ import { deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover } from '.
 import { hexToOklch } from './color.ts'
 import { type Crop, losslessWidth, rowsFor, rowsPixelForPixel, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
+import { mountStitchMenu } from './stitch-menu.ts'
 import type { Library } from './library.ts'
 import { MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, SLOTS, toRgba, type PatternState } from './pattern.ts'
 import { clamp, escapeHtml as esc } from './util.ts'
@@ -88,6 +89,8 @@ export function createPlayView(host: PlayViewHost) {
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
   const pixelsCanvas = modal.querySelector<HTMLCanvasElement>('#playPixels')!
   const resEl = modal.querySelector<HTMLElement>('#playRes')!
+  const stitchEl = modal.querySelector<HTMLElement>('#playStitch')!
+  mountStitchMenu(stitchEl)
   const soundBtn = modal.querySelector<HTMLButtonElement>('#playSoundBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
@@ -239,10 +242,25 @@ export function createPlayView(host: PlayViewHost) {
   /** What a capture keeps: the resolution shown (the pixels as they are: every pixel). */
   const capRes = (): Res => (res === 'pixels' ? 'every' : res)
 
-  /** `c` as stitches at a resolution: across, and the rows that follow. */
+  /**
+   * The grid a crop keeps to at a resolution, in screen pixels: a stitch of the whole screen at
+   * it, so a cropped stitch is the same stitch as uncropped (at 240×144 a stitch is 2/3 of a
+   * pixel wide). Pixels: whole pixels that are also whole stitches at the capture's resolution.
+   */
+  const gridOf = (r: Res): { x: number; y: number } => {
+    if (r === 'pixels') {
+      const g = gridOf(capRes())
+      const whole = (s: number) => [1, 2, 3, 4, 5, 6].find((k) => Math.abs(k / s - Math.round(k / s)) < 1e-6) ?? 1
+      return { x: whole(g.x), y: whole(g.y) }
+    }
+    const w = stitchesAcross(r)
+    return { x: SCREEN_W / w, y: SCREEN_H / rowsAt(WHOLE, w, r) }
+  }
+
+  /** `c` (on the grid) as stitches at a resolution: across and down. */
   const sizeAt = (c: Crop, r: Res) => {
-    const w = Math.max(1, Math.round((c.w * stitchesAcross(r)) / SCREEN_W))
-    return { w, h: rowsAt(c, w, r) }
+    const g = gridOf(r)
+    return { w: Math.max(1, Math.round(c.w / g.x)), h: Math.max(1, Math.round(c.h / g.y)) }
   }
 
   /** What the stage shows: paused on a game, the crop (kept for the next pause); playing, all of it. */
@@ -315,41 +333,76 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   type Side = 'top' | 'left' | 'right' | 'bottom'
-  /** The pixels left at the least, across and down. */
+  /** The screen pixels left at the least, across and down. */
   const MIN_CROP = 8
 
-  const trims = (): Record<Side, number> => ({
-    top: crop.y,
-    left: crop.x,
-    right: SCREEN_W - crop.x - crop.w,
-    bottom: SCREEN_H - crop.y - crop.h,
-  })
+  /**
+   * The grid at the resolution shown: its cells across and down, the fewest a crop keeps, and the
+   * sliders' unit in screen pixels (a stitch; Pixels: a pixel, moving a cell at a time).
+   */
+  const cells = () => {
+    const g = gridOf(res)
+    const u = res === 'pixels' ? { x: 1, y: 1 } : g
+    const across = Math.round(SCREEN_W / g.x)
+    const down = Math.round(SCREEN_H / g.y)
+    return { g, u, across, down, minX: Math.ceil(MIN_CROP / g.x - 1e-6), minY: Math.ceil(MIN_CROP / g.y - 1e-6) }
+  }
 
-  /** Trim `n` pixels off a side, leaving at least MIN_CROP between it and the opposite one. */
+  /** What's trimmed off each side, in cells of the grid. */
+  const trims = (): Record<Side, number> => {
+    const { g, across, down } = cells()
+    const x0 = Math.round(crop.x / g.x)
+    const y0 = Math.round(crop.y / g.y)
+    return {
+      top: y0,
+      left: x0,
+      right: across - x0 - Math.round(crop.w / g.x),
+      bottom: down - y0 - Math.round(crop.h / g.y),
+    }
+  }
+
+  /** The crop from cells trimmed off each side. */
+  const fromTrims = (t: Record<Side, number>) => {
+    const { g, across, down } = cells()
+    return { x: t.left * g.x, y: t.top * g.y, w: (across - t.left - t.right) * g.x, h: (down - t.top - t.bottom) * g.y }
+  }
+
+  /** Trim `n` slider units off a side (to the nearest cell), leaving at least the least between it and the opposite one. */
   const setTrim = (side: Side, n: number) => {
     const t = trims()
-    const across = side === 'left' || side === 'right'
+    const { g, u, across, down, minX, minY } = cells()
+    const wide = side === 'left' || side === 'right'
     const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
-    t[side] = clamp(Math.round(n) || 0, 0, (across ? SCREEN_W : SCREEN_H) - other - MIN_CROP)
-    crop = { x: t.left, y: t.top, w: SCREEN_W - t.left - t.right, h: SCREEN_H - t.top - t.bottom }
+    const perCell = wide ? g.x / u.x : g.y / u.y
+    t[side] = clamp(Math.round((Number(n) || 0) / perCell), 0, (wide ? across - minX : down - minY) - other)
+    crop = fromTrims(t)
     fine = { ...crop }
     showCrop()
     draw()
   }
 
-  const isWhole = () => crop.w === SCREEN_W && crop.h === SCREEN_H
+  const isWhole = () => {
+    const t = trims()
+    return !t.top && !t.left && !t.right && !t.bottom
+  }
 
-  /** The sliders, and how much of the screen is kept. */
+  /** The sliders, and how much of the screen is kept (in what's shown: stitches, or pixels). */
   const showCrop = () => {
-    cropSize.textContent = isWhole() ? 'the whole screen' : `${crop.w} × ${crop.h} pixels`
+    const { g, u, across, down, minX, minY } = cells()
+    const kept = { w: Math.round(crop.w / u.x), h: Math.round(crop.h / u.y) }
+    cropSize.textContent = isWhole()
+      ? 'the whole screen'
+      : `${kept.w} × ${kept.h} ${res === 'pixels' ? 'pixels' : 'stitches'}`
     const t = trims()
     for (const el of cropPane.querySelectorAll<HTMLInputElement>('input[data-side]')) {
       const side = el.dataset.side as Side
-      const across = side === 'left' || side === 'right'
+      const wide = side === 'left' || side === 'right'
       const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
+      const perCell = Math.round(wide ? g.x / u.x : g.y / u.y)
       el.min = '0'
-      el.max = String((across ? SCREEN_W : SCREEN_H) - other - MIN_CROP)
-      if (document.activeElement !== el || el.type === 'range') el.value = String(t[side])
+      el.step = String(perCell)
+      el.max = String(((wide ? across - minX : down - minY) - other) * perCell)
+      if (document.activeElement !== el || el.type === 'range') el.value = String(t[side] * perCell)
     }
   }
 
@@ -365,19 +418,17 @@ export function createPlayView(host: PlayViewHost) {
   }
   modal.querySelector('#playCropWholeBtn')!.addEventListener('click', wholeCrop)
 
-  /** The crop from `fine`: inside the screen, at least MIN_CROP a side, in whole pixels. */
+  /** The crop from `fine`: inside the screen, at least MIN_CROP a side, on the grid shown. */
   const setFine = (f: Crop) => {
     const w = clamp(f.w, MIN_CROP, SCREEN_W)
     const h = clamp(f.h, MIN_CROP, SCREEN_H)
     fine = { x: clamp(f.x, 0, SCREEN_W - w), y: clamp(f.y, 0, SCREEN_H - h), w, h }
-    const x0 = Math.round(fine.x)
-    const y0 = Math.round(fine.y)
-    crop = {
-      x: x0,
-      y: y0,
-      w: clamp(Math.round(fine.x + fine.w) - x0, MIN_CROP, SCREEN_W - x0),
-      h: clamp(Math.round(fine.y + fine.h) - y0, MIN_CROP, SCREEN_H - y0),
-    }
+    const { g, across, down, minX, minY } = cells()
+    const x0 = clamp(Math.round(fine.x / g.x), 0, across - minX)
+    const y0 = clamp(Math.round(fine.y / g.y), 0, down - minY)
+    const x1 = clamp(Math.round((fine.x + fine.w) / g.x), x0 + minX, across)
+    const y1 = clamp(Math.round((fine.y + fine.h) / g.y), y0 + minY, down)
+    crop = { x: x0 * g.x, y: y0 * g.y, w: (x1 - x0) * g.x, h: (y1 - y0) * g.y }
     showCrop()
     draw()
   }
@@ -447,6 +498,8 @@ export function createPlayView(host: PlayViewHost) {
     // way back to the game (when there is one) and Done
     const game = !!gb && picker.hidden
     gamesBtn.hidden = !gb
+    // the stitch: only knitted (not over the games, not showing the pixels as they are)
+    stitchEl.hidden = !game || res === 'pixels'
     for (const el of [titleEl, resEl, soundBtn, keysBtn.parentElement!, fullBtn, pauseBtn]) el.hidden = !game
     titleEl.textContent = title
     resEl.innerHTML = RESES.map((r) => {
@@ -859,7 +912,8 @@ export function createPlayView(host: PlayViewHost) {
     res = r
     localStorage.setItem(RES_KEY, res)
     showState()
-    draw()
+    // the crop onto the new resolution's grid
+    setFine(fine)
   })
   const toggleSound = () => {
     sound = !sound
