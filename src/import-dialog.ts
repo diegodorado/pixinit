@@ -16,7 +16,7 @@ import {
 } from './import-image.ts'
 import { DITHER_INFO, DITHER_METHODS, type DitherMethod } from './dither.ts'
 import { KnitRenderer } from './knit-render.ts'
-import { MAX_ASPECT, MAX_HEIGHT, MAX_WIDTH, MIN_ASPECT, MIN_SIZE, oklabToHex } from './pattern.ts'
+import { MAX_ASPECT, MAX_HEIGHT, MAX_WIDTH, MIN_ASPECT, MIN_SIZE, oklabToHex, toRgba } from './pattern.ts'
 import { mountPaletteMenu } from './palette-menu.ts'
 import { findPalette, type Palette, PICTURE, picturePalettes, pictureThreads } from './palettes.ts'
 import {
@@ -104,10 +104,12 @@ export function createImportDialog(app: ImportHost) {
     },
   })
 
-  /** The same stitches in other yarns. */
+  /** The preview again: in other yarns, or at another size. */
   const repaintYarns = () => {
-    if (indexed) paintKnitPreview()
-    else renderImportPreview()
+    if (indexed) {
+      paintKnitPreview()
+      paintOriginal()
+    } else renderImportPreview()
   }
 
   /**
@@ -179,23 +181,24 @@ export function createImportDialog(app: ImportHost) {
     return { w, h: w / ratio }
   }
 
-  /** Paint the picture preview, fitting the preview area and keeping its shape on screen. */
-  const paintPreview = (
-    target: HTMLCanvasElement,
-    rgba: ArrayLike<number>,
-    w: number,
-    h: number,
-    ratio = app.width / (app.height * app.aspect),
-  ) => {
-    target.width = w
-    target.height = h
-    const context = getContext(target)
-    const image = context.createImageData(w, h)
+  /** The stitches' size on screen: as large as the preview area lets them be. */
+  const knitSize = () => fitPreview(app.width / (app.height * app.aspect))
+
+  /**
+   * Paint the picture preview: the part of it that becomes the pattern (`box`) as large as the
+   * stitches are, where they are, so switching keeps the size; the rest goes on around it, as far
+   * as the preview area does.
+   */
+  const paintPicture = (rgba: ArrayLike<number>, W: number, H: number, box: typeof frame.box) => {
+    frame = { W, H, box }
+    stepPreview.width = W
+    stepPreview.height = H
+    const image = new ImageData(W, H)
     image.data.set(rgba)
-    context.putImageData(image, 0, 0)
-    const fit = fitPreview(ratio)
-    target.style.width = `${fit.w}px`
-    target.style.height = `${fit.h}px`
+    getContext(stepPreview).putImageData(image, 0, 0)
+    const knit = knitSize()
+    stepPreview.style.width = `${(knit.w * W) / box.w}px`
+    stepPreview.style.height = `${(knit.h * H) / box.h}px`
   }
 
   /** The stitches knitted, as on the drawing canvas (same shader), at the preview's size. */
@@ -205,7 +208,7 @@ export function createImportDialog(app: ImportHost) {
     importPattern.width = app.width
     importPattern.height = app.height
     app.drawPattern(getContext(importPattern), app.threads)
-    const fit = fitPreview(app.width / (app.height * app.aspect))
+    const fit = knitSize()
     importPreview.style.width = `${fit.w}px`
     importPreview.style.height = `${fit.h}px`
     importKnit.draw(importPattern, fit.w, fit.h)
@@ -219,11 +222,28 @@ export function createImportDialog(app: ImportHost) {
   /** The fade into the stitches (its length is the CSS transition's). */
   const INTRO_FADE_MS = 2000
   let introTimer: ReturnType<typeof setTimeout> | undefined
+  /** The picture alone is shown: the switch says Image, until the fade slides it to Knitted. */
+  let introHold = false
+  /** The last press ended the intro. */
+  let introCut = false
 
   /** The picture as it is (transformed, not filtered), framed as the stitches are, over them. */
   const paintOriginal = () => {
+    if (originalPreview.hidden) return
+    originalPreview.style.width = importPreview.style.width
+    originalPreview.style.height = importPreview.style.height
     const held = app.held
-    if (!held || originalPreview.hidden) return
+    // pixels stay pixels
+    originalPreview.style.imageRendering = indexed || held?.pixelated ? 'pixelated' : 'auto'
+    if (indexed && shown) {
+      const image = new ImageData(shown.width, shown.height)
+      toRgba(shown.cells, shown.colors, image.data)
+      originalPreview.width = shown.width
+      originalPreview.height = shown.height
+      getContext(originalPreview).putImageData(image, 0, 0)
+      return
+    }
+    if (!held) return
     const { rgba, W, H, box } = pipelineImage(held, app, 'view')
     const full = document.createElement('canvas')
     full.width = W
@@ -234,23 +254,45 @@ export function createImportDialog(app: ImportHost) {
     originalPreview.width = box.w
     originalPreview.height = box.h
     getContext(originalPreview).drawImage(full, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
-    originalPreview.style.width = importPreview.style.width
-    originalPreview.style.height = importPreview.style.height
   }
 
   const endIntro = () => {
     clearTimeout(introTimer)
+    if (originalPreview.hidden) return
     originalPreview.hidden = true
     originalPreview.classList.remove('fading')
+    previewModes.classList.remove('paced')
+    introHold = false
+    showMode()
+  }
+
+  /** The preview's switch slides in `ms` from now on, as what it shows changes (its styles applied as they are). */
+  const paceSwitch = (ms: number) => {
+    previewModes.style.setProperty('--pace', `${ms}ms`)
+    previewModes.classList.add('paced')
+    previewModes.getBoundingClientRect()
   }
 
   /** A new picture came in: the knitted preview starts as the picture, and fades into stitches. */
   const introduce = () => {
     endIntro()
-    if (mode !== 'knit' || indexed || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    endMorph()
+    // it ends knitted, whatever was shown last
+    if (mode !== 'knit') {
+      mode = 'knit'
+      if (!indexed) renderImportPreview()
+    }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
     originalPreview.hidden = false
     paintOriginal()
+    // the switch at Image, at once; then it slides with the fade
+    introHold = true
+    paceSwitch(0)
+    showMode()
     introTimer = setTimeout(() => {
+      introHold = false
+      paceSwitch(INTRO_FADE_MS)
+      showMode()
       originalPreview.classList.add('fading')
       introTimer = setTimeout(endIntro, INTRO_FADE_MS)
     }, INTRO_HOLD_MS)
@@ -264,7 +306,10 @@ export function createImportDialog(app: ImportHost) {
   /** The picture as last painted: its size, and the part of it that becomes the pattern. */
   let frame = { W: 1, H: 1, box: { x: 0, y: 0, w: 1, h: 1 } }
 
+  const canMorph = () => !indexed && !matchMedia('(prefers-reduced-motion: reduce)').matches
+
   const endMorph = () => {
+    previewModes.classList.remove('paced')
     const ended = morph
     morph = []
     for (const a of ended) a.cancel()
@@ -272,8 +317,8 @@ export function createImportDialog(app: ImportHost) {
   }
 
   /**
-   * The mode was switched (and its view painted): the stitches shrink into their place in the
-   * picture as they fade, and what they leave out opens around them; or all that backwards.
+   * The mode was switched (and its view painted): the stitches fade over their place in the
+   * picture, and what they leave out opens around them; or all that backwards.
    * Switched again on the way, it turns around where it is.
    */
   const morphPreview = () => {
@@ -281,7 +326,7 @@ export function createImportDialog(app: ImportHost) {
       for (const a of morph) a.reverse()
       return
     }
-    if (indexed || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!canMorph()) return
     paintKnitPreview()
     const { W, H, box } = frame
     const size = (c: HTMLCanvasElement) => ({
@@ -325,9 +370,10 @@ export function createImportDialog(app: ImportHost) {
   /** The preview mode's buttons and canvas. */
   const showMode = () => {
     const picture = (mode === 'picture' || peeking) && !indexed
+    const side = picture || introHold ? 'picture' : 'knit'
     for (const b of previewModes.querySelectorAll<HTMLElement>('[data-mode]'))
-      b.classList.toggle('selected', b.dataset.mode === (picture ? 'picture' : 'knit'))
-    previewModes.querySelector<HTMLElement>('.toggle')!.dataset.on = picture ? 'picture' : 'knit'
+      b.classList.toggle('selected', b.dataset.mode === side)
+    previewModes.querySelector<HTMLElement>('.toggle')!.dataset.on = side
     previewModes.hidden = indexed
     // turning one into the other: both, one over the other
     const both = morph.length > 0
@@ -349,11 +395,10 @@ export function createImportDialog(app: ImportHost) {
     }
     endIntro()
     const { rgba, W, H, box } = pipelineImage(held, app)
-    frame = { W, H, box: held.pixelated ? { x: 0, y: 0, w: W, h: H } : box }
-    if (held.pixelated) paintPreview(stepPreview, rgba, W, H)
+    if (held.pixelated) paintPicture(rgba, W, H, { x: 0, y: 0, w: W, h: H })
     else {
       // the picture as it is, with what the pattern's shape leaves out dimmed
-      paintPreview(stepPreview, rgba, W, H, W / H)
+      paintPicture(rgba, W, H, box)
       const context = getContext(stepPreview)
       context.fillStyle = 'rgba(0, 0, 0, 0.6)'
       context.fillRect(0, 0, W, box.y)
@@ -365,6 +410,8 @@ export function createImportDialog(app: ImportHost) {
 
   const switchMode = (next: typeof mode) => {
     mode = next
+    // the switch's thumb slides at the preview's pace (set first: rendering starts its slide)
+    if (canMorph()) paceSwitch(MORPH_MS)
     renderImportPreview()
     morphPreview()
   }
@@ -608,6 +655,7 @@ export function createImportDialog(app: ImportHost) {
     paletteMenu.refresh()
     showMode()
     paintKnitPreview()
+    introduce()
   }
 
   /** No picture yet: the view asks where from (a file or the camera). */
@@ -753,6 +801,8 @@ export function createImportDialog(app: ImportHost) {
     if (!(e.target as HTMLElement).closest('.toggle')) return
     // a switch: either side, or the side shown, flips it
     const side = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]')?.dataset.mode as typeof mode | undefined
+    // pressed Knitted on the way there: there already
+    if (introCut && side === 'knit') return
     switchMode(side && side !== mode ? side : mode === 'knit' ? 'picture' : 'knit')
   })
   // hold P to peek at the picture (not while typing in a number)
@@ -773,14 +823,17 @@ export function createImportDialog(app: ImportHost) {
   })
   window.addEventListener('blur', () => setPeek(false))
   // the fade is a show: a click, a touch or a key ends it
-  importModal.addEventListener('pointerdown', endIntro)
+  importModal.addEventListener('pointerdown', () => {
+    introCut = !originalPreview.hidden
+    endIntro()
+  })
   window.addEventListener('keydown', () => {
     if (!originalPreview.hidden) endIntro()
   })
   // the preview fills its area: again when the window changes
   new ResizeObserver(() => {
     endMorph()
-    if (!importModal.hidden) (indexed ? paintKnitPreview : renderImportPreview)()
+    if (!importModal.hidden) repaintYarns()
   }).observe(importPreview.parentElement!)
   setupStepDrag()
   // the picture shows the whole work image; the knitted stitches, the box of it that becomes the pattern

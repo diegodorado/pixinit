@@ -2217,6 +2217,10 @@ input.nameField
   display: none
 .modal .dialog.import .preview
   position: relative
+  // the picture may go on past the area
+  overflow: hidden
+  canvas
+    flex: none
 .modal .dialog.import .cameraCount
   position: absolute
   inset: 0
@@ -2269,13 +2273,21 @@ input.nameField
         font-size: 15px
         opacity: 0.75
 
+// its switch slides along with it (MORPH_MS in src/import-dialog.ts)
+.modal .dialog.import .previewModes.paced .toggle
+  &::before
+    transition: transform var(--pace) ease-in-out
+  button
+    transition: color var(--pace) ease-in-out
+
 // the preview turning from the picture into the stitches, or back: the stitches over the picture
 .modal .dialog.import .preview.morphing
-  overflow: hidden
+  // in the middle, also when larger than the area (auto margins wouldn't)
   #stepPreview, #importPreview
     position: absolute
-    inset: 0
-    margin: auto
+    top: 50%
+    left: 50%
+    translate: -50% -50%
 
 // a new picture over its stitches, fading into them
 .modal .dialog.import .originalPreview
