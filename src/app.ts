@@ -15,6 +15,7 @@ import { createCamera } from './camera.ts'
 import { mountStitchMenu } from './stitch-menu.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
+import { isPicture, loadError, pictureBlob } from './picture-file.ts'
 import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
 import { importLibrary, libraryFileName, libraryToJson } from './library-file.ts'
@@ -330,8 +331,17 @@ const importImage = (src: string, name: string, done?: () => void) => {
     if (typeof ix === 'string') process(false)
     else importDialog.openIndexed(ix, () => process(true))
   }
-  img.onerror = () => showError(`Could not load ${name}`)
+  img.onerror = () => {
+    done?.()
+    showError(loadError(name))
+  }
   img.src = src
+}
+
+/** Import a picture's file, picked or dropped. */
+const importFile = async (file: File) => {
+  const url = URL.createObjectURL(await pictureBlob(file))
+  importImage(url, file.name, () => URL.revokeObjectURL(url))
 }
 
 // ---- the camera as the picture: live in the importer until snapped (camera.ts) ----
@@ -466,8 +476,7 @@ const openCamera = async (deviceId?: string) => {
 const handleFileChange = () => {
   const [file] = filepicker.files ?? []
   if (!file) return
-  const url = URL.createObjectURL(file)
-  importImage(url, file.name, () => URL.revokeObjectURL(url))
+  importFile(file)
   // reset so picking the same file again still triggers change
   filepicker.value = ''
 }
@@ -1845,14 +1854,18 @@ const init = () => {
   }
   document.body.addEventListener('drop', (e) => {
     const file = e.dataTransfer?.files[0]
-    if (!file || !/^image\/(png|jpeg)$/.test(file.type)) return
+    if (!file) return
+    // whatever it is, the browser doesn't open it in place of the app
     e.preventDefault()
+    if (!isPicture(file)) {
+      showError(`${file.name} is not a picture`)
+      return
+    }
     if (splash.isOpen) {
       splash.hide()
       leaveSplash()
     }
-    const url = URL.createObjectURL(file)
-    importImage(url, file.name, () => URL.revokeObjectURL(url))
+    importFile(file)
   })
   // Back and Forward move between views; the pattern stays as it is
   window.addEventListener('popstate', () => {
