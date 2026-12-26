@@ -712,15 +712,27 @@ const updateHistoryUI = () => {
   redoBtn.disabled = !undoHistory.canRedo
 }
 
-// the pattern lives in the url hash (see encodeState), or on Cloudflare in localStorage: saveStateNow
+// the pattern is kept in the library, a moment after each change; the address never carries it
 let saveId: ReturnType<typeof setTimeout> | undefined
+
+const cancelSave = () => {
+  clearTimeout(saveId)
+  saveId = undefined
+}
 
 const saveState = () => {
   clearTimeout(saveId)
   saveId = setTimeout(() => {
-    saveStateNow()
+    saveId = undefined
     keepInLibrary()
   }, 500)
+}
+
+/** A change still waiting to be kept: now. */
+const flushSave = () => {
+  if (saveId === undefined) return
+  cancelSave()
+  keepInLibrary()
 }
 
 // ---- the library (library.ts): the canvas is always one of your patterns, kept as you draw ----
@@ -729,8 +741,11 @@ const library = new Library()
 // renamed or deleted in the library view: the bar follows
 library.listen(() => updatePatternInfo())
 
-/** The library pattern on the canvas; null: a new one, kept once something is drawn. */
-let current: string | null = localStorage.getItem('current')
+/**
+ * The library pattern on the canvas; null: a new one, kept once something is drawn. A reload brings
+ * back this tab's; a new tab, the last one of any.
+ */
+let current: string | null = sessionStorage.getItem('current') ?? localStorage.getItem('current')
 /** The name a new pattern gets when it's kept (an imported picture's file name). */
 let importName: string | null = null
 
@@ -747,8 +762,10 @@ const patternName = nameField($<HTMLInputElement>('nameField'), {
 
 const setCurrent = (id: string | null) => {
   current = id
-  if (id === null) localStorage.removeItem('current')
-  else localStorage.setItem('current', id)
+  for (const kept of [sessionStorage, localStorage]) {
+    if (id === null) kept.removeItem('current')
+    else kept.setItem('current', id)
+  }
   updatePatternInfo()
 }
 
@@ -770,11 +787,12 @@ const keepInLibrary = (imported = false) => {
 const showFromLibrary = (id: string) => {
   const item = library.get(id)
   if (!item || id === current) return
+  flushSave()
   importedImage = null
   applyState(item.state)
   setCurrent(id)
-  // the address follows: a reload brings back the one looked at
-  saveStateNow()
+  // only looked at: nothing to keep
+  cancelSave()
 }
 
 /** Open a library pattern on the canvas, one undo step. */
@@ -795,43 +813,17 @@ const SHORT_LINKS = import.meta.env.VITE_SHORT_LINKS === '1'
 const STARTED_KEY = 'started'
 
 /**
- * On Cloudflare, the pattern as opened from (or made into) a short link: while the pattern is
- * still this, the address is that link; the first edit takes the address back to the plain page,
- * so the address bar only ever shows a link that has a preview.
+ * The pattern a link brings: a long link's (after the #), or a short link's (/p/<id>), which the
+ * Worker puts in the page. Once read, the address is the plain page again, keeping the view.
  */
-let sharedText: string | null = null
-
-/** The plain page, keeping the view (?view=…). */
-const plainUrl = () => `${import.meta.env.BASE_URL}${location.search}`
-
-/** The pattern in the address (the link is the pattern; on Cloudflare only while it's a short link's). */
-const saveStateNow = async () => {
-  clearTimeout(saveId)
-  const hash = await encodeState({ width, height, aspect, cells, threads, colors })
-  if (!SHORT_LINKS) window.history.replaceState(window.history.state, '', `#${hash}`)
-  else {
-    if (sharedText !== null && hash !== sharedText) {
-      sharedText = null
-      window.history.replaceState(window.history.state, '', plainUrl())
-    }
-  }
-  return hash
-}
-
-/**
- * The pattern a link opens: a long link's (after the #); on Cloudflare a short link's, which the
- * Worker puts in the page.
- */
-const linkedPattern = (): { text: string; from: 'hash' | 'short' } | null => {
-  if (location.hash.length > 1) return { text: location.hash, from: 'hash' }
-  if (!SHORT_LINKS) return null
-  const shared = document.getElementById('sharedPattern')?.textContent?.trim()
-  if (shared) return { text: shared, from: 'short' }
-  if (/^\/p\/[^/]+$/.test(location.pathname)) {
-    showError('This shared link was not found')
-    window.history.replaceState(window.history.state, '', plainUrl())
-  }
-  return null
+const takeLinkedPattern = (): string | null => {
+  const short = SHORT_LINKS && /^\/p\/[^/]+$/.test(location.pathname)
+  const long = location.hash.length > 1 ? location.hash : null
+  if (!short && !long) return null
+  window.history.replaceState(window.history.state, '', `${import.meta.env.BASE_URL}${location.search}`)
+  const text = long ?? document.getElementById('sharedPattern')?.textContent?.trim()
+  if (!text) showError('This shared link was not found')
+  return text || null
 }
 
 /** Put a pattern on the canvas, with a fresh undo history. */
@@ -848,18 +840,15 @@ const applyState = (state: PatternState) => {
 }
 
 /**
- * Open the pattern a link brings; whether there was one. One of yours (the address keeps the
- * canvas's pattern, so a reload brings it back) opens as itself; any other joins the library.
+ * Open the pattern a link brings; whether there was one. One of yours opens as itself; any other joins
+ * the library.
  */
 const tryLoadState = async () => {
-  const linked = linkedPattern()
+  const linked = takeLinkedPattern()
   if (!linked) return false
   try {
-    const state = await decodeState(linked.text)
+    const state = await decodeState(linked)
     const text = await encodeState(state)
-    // a short link stays in the address until the pattern changes; a long one leaves it on Cloudflare
-    if (linked.from === 'short') sharedText = text
-    if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(window.history.state, '', plainUrl())
     const own = library.get(current)
     const mine =
       own && (await encodeState(own.state)) === text
@@ -917,6 +906,17 @@ const splash = createSplash({
     return { image, aspect: newest.state.aspect }
   },
 })
+
+/** A long link pasted over the open page (only the # changes, nothing reloads): its pattern, at home. */
+const openPastedLink = async () => {
+  if (location.hash.length <= 1) return
+  setView(HOME)
+  flushSave()
+  if (!(await tryLoadState())) return
+  splash.hide()
+  leaveSplash()
+  if (libraryView.isOpen) libraryView.open()
+}
 
 /** On load: a link's pattern, else the last one; the first time in this tab, the splash over it. */
 const start = async () => {
@@ -982,39 +982,25 @@ const shortLink = async (hash: string): Promise<string | null> => {
   }
 }
 
+/** Copy a link that opens this pattern: a short one on Cloudflare, else (or if it can't be made) a long one. */
 const onShareClick = async () => {
-  const hash = await saveStateNow()
-  if (!SHORT_LINKS) {
-    try {
-      await navigator.clipboard.writeText(location.href)
-      shareFeedback('Link copied')
-    } catch {
-      showError('Could not copy the share link')
-    }
-    return
+  if (SHORT_LINKS) shareFeedback('Making a link…', 0)
+  let short = false
+  const makeLink = async () => {
+    const text = await encodeState(patternState())
+    const url = SHORT_LINKS ? await shortLink(text) : null
+    short = url !== null
+    return url ?? `${location.origin}${import.meta.env.BASE_URL}#${text}`
   }
-  // unchanged since opened or shared: the address is the link. Else one is made, which takes a
-  // request; Safari copies only within the click, which a ClipboardItem given the promise keeps.
-  // Without a short link: the long one.
-  const current = sharedText === hash ? `${location.origin}${location.pathname}` : null
-  if (!current) shareFeedback('Making a link…', 0)
-  const link = (current ? Promise.resolve(current) : shortLink(hash)).then((url) => ({
-    url: url ?? `${location.origin}${import.meta.env.BASE_URL}#${hash}`,
-    short: !!url,
-  }))
+  const link = makeLink()
   try {
+    // Safari copies only within the click, which a ClipboardItem given the promise keeps
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard.write)
       await navigator.clipboard.write([
-        new ClipboardItem({ 'text/plain': link.then(({ url }) => new Blob([url], { type: 'text/plain' })) }),
+        new ClipboardItem({ 'text/plain': link.then((url) => new Blob([url], { type: 'text/plain' })) }),
       ])
-    else await navigator.clipboard.writeText((await link).url)
-    const { url, short } = await link
-    if (short && !current) {
-      // the address becomes the link, until the next edit
-      sharedText = hash
-      window.history.replaceState(window.history.state, '', `${new URL(url).pathname}${location.search}`)
-    }
-    shareFeedback(short ? 'Link copied' : 'Long link copied')
+    else await navigator.clipboard.writeText(await link)
+    shareFeedback(SHORT_LINKS && !short ? 'Long link copied' : 'Link copied')
   } catch {
     shareFeedback(null)
     showError('Could not copy the share link')
@@ -1116,13 +1102,7 @@ const machinePage = createMachinePage({
   library,
   current: () => current,
   connect: connectMachine,
-  flush() {
-    if (saveId === undefined) return
-    clearTimeout(saveId)
-    saveId = undefined
-    saveStateNow()
-    keepInLibrary()
-  },
+  flush: flushSave,
   changed: updateSerialBtn,
   closed: () => viewClosed('machine'),
 })
@@ -1436,7 +1416,7 @@ const updateViewButtons = () => {
   document.body.dataset.view = view
 }
 
-/** The view in the address (?view=…), kept beside the pattern's hash; `push` adds a Back step. */
+/** The view in the address (?view=…); `push` adds a Back step. */
 const writeViewUrl = (push: boolean) => {
   const url = new URL(location.href)
   if (view === HOME) url.searchParams.delete('view')
@@ -1874,13 +1854,13 @@ const init = () => {
     const url = URL.createObjectURL(file)
     importImage(url, file.name, () => URL.revokeObjectURL(url))
   })
-  // Back and Forward move between views; the pattern stays as it is (its hash is written again)
+  // Back and Forward move between views; the pattern stays as it is
   window.addEventListener('popstate', () => {
     setView(viewFromUrl(), false)
     // Play has a level of its own: the games, a game
     playView.historyMoved()
-    saveStateNow()
   })
+  window.addEventListener('hashchange', openPastedLink)
   paletteBtns.forEach(setupPaletteButton)
 
   window.addEventListener(

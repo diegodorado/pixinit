@@ -64,9 +64,7 @@ domain's registrar.
   `ceiborg.com/pixinit/#…` links must keep opening.
 - One Cloudflare project for both the site and pixinit, or two.
 
-## Pending in the working tree (not deployed, not committed)
+## The address bar
 
-On the Cloudflare build the address bar only shows a link that has a preview: while drawing the
-address is the plain page (the pattern is kept in localStorage), after Share it is the short
-link until the next edit, an old long link loads and drops its `#`. The ceiborg build keeps the
-pattern in the `#`. Deploy with `yarn deploy:cf`, try it in a browser, then commit.
+On both builds the address is always the plain page: a link (`#…`, or `/p/<id>` on Cloudflare) is
+read, its pattern joins the library, and the address drops it. Share makes the link when asked.
