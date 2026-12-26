@@ -34,6 +34,8 @@ export function mountPaletteMenu(anchor: HTMLElement, title: string, host: Palet
   /** The button and the menu say the one kept. */
   const refresh = () => {
     shown = host.groups()
+    // nothing to show in one
+    if (!shown.length) return
     const kept = findPalette(shown, host.kept())
     button.innerHTML = `${dots(kept.colors)} <span class="label">${esc(kept.name)}</span> <i class="las la-angle-down caret"></i>`
     if (menu.hidden) return

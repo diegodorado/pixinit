@@ -479,13 +479,10 @@ $rail-width: 64px
       font-size: 14px
       opacity: 0.8
   // the import: one preview filling the left, the controls in a column on the right
-  // the import's preview switch, in its bar after the title
+  // the import's switches in its bar: where the picture is from, and what the preview shows
   .viewBar .previewModes, .viewBar .pictureSource
     display: flex
     align-items: center
-    margin-left: 24px
-    padding-left: 24px
-    border-left: 1px solid #333
     &[hidden]
       display: none
     .what
@@ -540,12 +537,25 @@ $rail-width: 64px
     align-items: center
     gap: 12px
     padding: 16px 20px
-  .importBody > .controls
+  .importSide
     flex: none
-    width: 520px
+    width: 560px
+    display: flex
+    flex-direction: column
+    border-left: 1px solid #333
+  // always in sight: the controls scroll above it
+  .importDone
+    flex: none
+    padding: 16px 20px
+    border-top: 1px solid #333
+    button
+      width: 100%
+      height: 40px
+  .importSide > .controls
+    flex: 1
+    min-height: 0
     overflow-y: auto
     padding: 16px 20px
-    border-left: 1px solid #333
     #imageControls
       margin-bottom: 16px
       padding-bottom: 8px
@@ -1547,28 +1557,65 @@ $rail-width: 64px
       opacity: 0.6
     dd
       margin: 0
-    .yarns
+  .libYarns
+    margin-top: 20px
+    h3
       display: flex
-      flex-direction: column
-      gap: 4px
+      justify-content: space-between
+      align-items: baseline
+      margin: 0 0 4px
+      font-size: 14px
+      font-weight: normal
       span
-        display: flex
-        align-items: center
-        gap: 8px
-      small
-        opacity: 0.5
+        opacity: 0.6
         font-size: 13px
-      button
-        height: 24px
-        padding: 0 10px
-        font-size: 13px
-      > button
-        align-self: flex-start
-        margin-top: 6px
+    ul
+      margin: 0
+      padding: 0
+      list-style: none
+    // a yarn a row, of one height with a button or a check: nothing moves as palettes are tried
+    li
+      display: flex
+      align-items: center
+      gap: 8px
+      height: 34px
+      border-top: 1px solid #333
+      font-size: 14px
     .dot
-      width: 14px
-      height: 14px
+      flex: none
+      width: 20px
+      height: 20px
       border: 1px solid #555
+    .name
+      flex: 1
+    // in a palette: its own yarn, then the one shown
+    .own
+      flex: 1
+    .la-arrow-right
+      opacity: 0.5
+    code
+      font: inherit
+      font-size: 13px
+      opacity: 0.6
+    // the check and the plus: the same box, so they line up
+    .have, li button
+      flex: none
+      box-sizing: border-box
+      width: 24px
+      height: 24px
+      padding: 0
+      display: flex
+      align-items: center
+      justify-content: center
+      font-size: 14px
+    .have
+      opacity: 0.6
+    button
+      font-size: 13px
+    button.all
+      width: 100%
+      height: 30px
+      margin-top: 6px
   .libStage
     position: relative
     flex: 1
@@ -1852,6 +1899,8 @@ input.nameField
 // the palette picker: a button with the palette's colors, a menu of palettes in groups under it
 .palettePick
   position: relative
+  &[hidden]
+    display: none
   .dots
     display: inline-flex
     gap: 2px
@@ -1952,7 +2001,7 @@ input.nameField
   .keysPane
     position: absolute
     top: calc(100% + 8px)
-    right: 0
+    left: 0
     z-index: 10
     width: 340px
     padding: 14px 16px
@@ -2213,7 +2262,7 @@ input.nameField
     color: #111
 
 // the camera live: every setting works on it; Import takes a still (Snap) first
-.modal .dialog.import.live #importDoneBtn
+.modal .dialog.import.live .importDone
   display: none
 .modal .dialog.import .preview
   position: relative
@@ -2246,7 +2295,7 @@ input.nameField
 .modal .dialog.import .pictureStart
   display: none
 .modal .dialog.import.empty
-  .importBody, #previewModes, #pictureSource, #cameraBar, #importPalette, #importDoneBtn
+  .importBody, #previewModes, #pictureSource, #cameraBar, #importPalette
     display: none
   .pictureStart
     flex: 1

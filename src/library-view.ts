@@ -1,10 +1,13 @@
 // Home, the library: the selected pattern knitted, large (scroll to zoom, drag to pan, double-click
 // to fit), a strip of every pattern along the bottom (arrow keys move along it), and on the right
-// its name (yours can be renamed), what it is, and what to do with it. Nothing is drawn here: the
-// pattern selected is the canvas's, and Edit opens it to draw.
+// its name (yours can be renamed), what it is, its yarns, and what to do with it. Nothing is drawn
+// here: the pattern selected is the canvas's, and Edit opens it to draw. The whole
+// library can be looked at in a palette (in the bar): the patterns keep their own yarns.
 import { ask } from './ask.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library, LibraryItem } from './library.ts'
+import { mountPaletteMenu } from './palette-menu.ts'
+import { colorName, findPalette, patternPalettes, PICTURE, pictureThreads } from './palettes.ts'
 import { toRgba } from './pattern.ts'
 import { nameField } from './name-field.ts'
 import { escapeHtml as esc } from './util.ts'
@@ -19,6 +22,9 @@ export interface LibraryViewHost {
   edit(id: string): void
   /** The yarns you have. */
   catalog(): string[]
+  /** The palette patterns are seen in, here and when drawing (its id). */
+  palette(): string
+  setPalette(id: string): void
   addYarns(yarns: string[]): void
   /** Your pattern `id` was deleted. */
   deleted(id: string): void
@@ -30,8 +36,8 @@ const ZOOM_MAX = 8
 const MARGIN = 24
 
 /** The pattern one pixel per stitch. */
-const imageOf = (item: LibraryItem) => {
-  const { width, height, cells, threads } = item.state
+const imageOf = (item: LibraryItem, threads: string[]) => {
+  const { width, height, cells } = item.state
   const image = new ImageData(width, height)
   toRgba(cells, threads, image.data)
   return image
@@ -49,6 +55,7 @@ export function createLibraryView(host: LibraryViewHost) {
   const editBtn = modal.querySelector<HTMLButtonElement>('#libEditBtn')!
   const duplicateBtn = modal.querySelector<HTMLButtonElement>('#libDuplicateBtn')!
   const deleteBtn = modal.querySelector<HTMLButtonElement>('#libDeleteBtn')!
+  const yarnsEl = modal.querySelector<HTMLElement>('#libYarns')!
   const empty = modal.querySelector<HTMLElement>('#libEmpty')!
   let knit: KnitRenderer | null = null
 
@@ -96,51 +103,118 @@ export function createLibraryView(host: LibraryViewHost) {
     name.refresh()
     nameEl.title = 'Rename it'
     empty.hidden = !!it
+    paletteEl.hidden = !it
     if (!it) {
-      factsEl.innerHTML = ''
+      factsEl.innerHTML = yarnsEl.innerHTML = ''
       return
     }
-    const { width, height, aspect, colors, threads } = it.state
-    const yarns = threads.slice(0, colors)
-    const missing = yarns.filter((t) => !host.catalog().includes(t))
+    const { width, height, aspect } = it.state
     factsEl.innerHTML = `
       <dl>
         <dt>Size</dt><dd>${width} × ${height} stitches</dd>
         <dt>Stitch ratio</dt><dd>${aspect}</dd>
-        <dt>Yarns</dt><dd class="yarns">${yarns
-          .map(
-            (t) =>
-              `<span><i class="dot" style="background:${t}"></i>${t}${
-                missing.includes(t)
-                  ? `<button data-add="${t}" title="Add it to your catalog">Add</button>`
-                  : '<small title="In your catalog"><i class="las la-check"></i> in catalog</small>'
-              }</span>`,
-          )
-          .join('')}${
-          missing.length > 1
-            ? `<button data-add="${missing.join()}" title="Add the ${missing.length} yarns that aren't in your catalog">Add all to catalog</button>`
-            : ''
-        }</dd>
         <dt>Made</dt><dd>${when(it.created)}</dd>
         ${it.updated !== it.created ? `<dt>Changed</dt><dd>${when(it.updated)}</dd>` : ''}
       </dl>`
+    showYarns(it)
+  }
+
+  // ---- its yarns ----
+
+  const paletteEl = modal.querySelector<HTMLElement>('#homePalette')!
+
+  /** A palette only looked at (its id), not kept. */
+  let trying: string | null = null
+
+  const palettesOf = (it: LibraryItem) => patternPalettes(it.state.threads.slice(0, it.state.colors), host.catalog())
+
+  /** The yarns a pattern is shown in: its own, or the palette's version for its number of colors. */
+  const threadsOf = (it: LibraryItem) => {
+    const { threads, colors } = it.state
+    const palette = findPalette(palettesOf(it), trying ?? host.palette())
+    return palette.id === PICTURE ? threads : pictureThreads(threads.slice(0, colors), palette, host.catalog())
+  }
+
+  const paletteMenu = mountPaletteMenu(paletteEl, 'See the library in a palette: the patterns keep their own yarns', {
+    groups: () => {
+      const it = item()
+      return it ? palettesOf(it) : []
+    },
+    kept: () => host.palette(),
+    preview: (p) => {
+      // back on the one kept: nothing is tried
+      const it = item()
+      trying = it && p.id === findPalette(palettesOf(it), host.palette()).id ? null : p.id
+      showAll()
+    },
+    keep: (p) => {
+      host.setPalette(p.id)
+      trying = null
+      showAll()
+    },
+  })
+
+  /** The pattern selected, its yarns and every thumbnail again, in the palette. */
+  const showAll = () => {
+    const it = item()
+    image = it ? imageOf(it, threadsOf(it)) : null
+    showInfo()
+    draw()
+    library.items.forEach(thumbOf)
+  }
+
+  /**
+   * Its yarns: each by name or, in a palette, beside the one it's shown in; the one shown is in the
+   * catalog, or can be added. Then the ones missing, all at once.
+   */
+  const showYarns = (it: LibraryItem) => {
+    const own = it.state.threads.slice(0, it.state.colors)
+    const yarns = threadsOf(it).slice(0, it.state.colors)
+    const inPalette = findPalette(palettesOf(it), trying ?? host.palette()).id !== PICTURE
+    const catalog = host.catalog()
+    const missing = yarns.filter((t) => !catalog.includes(t))
+    const have = yarns.length - missing.length
+    const dot = (t: string, title: string) =>
+      `<i class="dot" style="background:${t}" title="${title} ${colorName(t)}"></i>`
+    const word = (t: string) => colorName(t)[0].toUpperCase() + colorName(t).slice(1)
+    yarnsEl.innerHTML = `<h3>Yarns <span>${
+      missing.length ? `${have} of ${yarns.length} in your catalog` : 'all in your catalog'
+    }</span></h3>
+      <ul>${yarns
+        .map(
+          (t, slot) =>
+            `<li>${
+              inPalette
+                ? `${dot(own[slot], 'The pattern’s own:')}<code class="own">${own[slot]}</code><i class="las la-arrow-right"></i>${dot(t, 'Shown in:')}<code>${t}</code>`
+                : `${dot(t, '')}<span class="name">${word(t)}</span><code>${t}</code>`
+            }${
+              missing.includes(t)
+                ? `<button data-add="${t}" title="Add ${t} to your catalog" aria-label="Add ${t} to your catalog"><i class="las la-plus"></i></button>`
+                : '<i class="las la-check have" title="In your catalog"></i>'
+            }</li>`,
+        )
+        .join('')}</ul>
+      ${missing.length > 1 ? `<button class="all" data-add="${missing.join()}">Add ${missing.length === yarns.length ? 'all' : 'the other'} ${missing.length} to your catalog</button>` : ''}`
   }
 
   // ---- the strip: a thumbnail per pattern, newest first ----
 
-  /** Thumbnails drawn, by id and last change. */
-  const thumbs = new Map<string, { updated: number; canvas: HTMLCanvasElement }>()
+  /** Thumbnails drawn, by id, and what each was drawn from. */
+  const thumbs = new Map<string, { from: string; canvas: HTMLCanvasElement }>()
 
   const thumbOf = (it: LibraryItem) => {
     const known = thumbs.get(it.id)
-    if (known && known.updated === it.updated) return known.canvas
-    const c = document.createElement('canvas')
+    const threads = threadsOf(it)
+    const from = `${it.updated} ${threads.join()}`
+    if (known?.from === from) return known.canvas
+    // the same canvas, drawn again: it may be in the strip
+    const c = known?.canvas ?? document.createElement('canvas')
     c.width = it.state.width
     c.height = it.state.height
-    c.getContext('2d')!.putImageData(imageOf(it), 0, 0)
+    c.getContext('2d')!.putImageData(imageOf(it, threads), 0, 0)
     // shown with its stitch ratio, fitted in the tile
     c.style.aspectRatio = `${it.state.width} / ${it.state.height * it.state.aspect}`
-    thumbs.set(it.id, { updated: it.updated, canvas: c })
+    thumbs.set(it.id, { from, canvas: c })
     return c
   }
 
@@ -162,10 +236,13 @@ export function createLibraryView(host: LibraryViewHost) {
 
   const select = (id: string | null) => {
     const changed = id !== selected
+    // a palette only looked at was the other one's
+    if (changed) paletteMenu.close()
     selected = id
     if (id) host.show(id)
     const it = item()
-    image = it ? imageOf(it) : null
+    image = it ? imageOf(it, threadsOf(it)) : null
+    paletteMenu.refresh()
     showInfo()
     showSelected()
     if (changed) fit()
@@ -187,19 +264,20 @@ export function createLibraryView(host: LibraryViewHost) {
     renderStrip()
     if (!item()) select(library.get(host.current()) ? host.current() : (library.items[0]?.id ?? null))
     else {
-      image = imageOf(item()!)
-      showInfo()
-      draw()
+      paletteMenu.refresh()
+      showAll()
     }
   })
 
   // ---- actions ----
 
-  factsEl.addEventListener('click', (e) => {
+  yarnsEl.addEventListener('click', (e) => {
     const yarns = (e.target as HTMLElement).closest<HTMLElement>('[data-add]')?.dataset.add
     if (!yarns) return
     host.addYarns(yarns.split(','))
-    showInfo()
+    // what's shown in the catalog's yarns may change with it
+    paletteMenu.refresh()
+    showAll()
   })
 
   strip.addEventListener('click', (e) => {
@@ -302,6 +380,7 @@ export function createLibraryView(host: LibraryViewHost) {
 
   const close = () => {
     if (modal.hidden) return
+    paletteMenu.close()
     modal.hidden = true
     host.closed()
   }

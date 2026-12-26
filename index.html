@@ -26,7 +26,8 @@
     <link rel="apple-touch-icon" href="/src/icons/apple-touch-icon.png" />
   </head>
   <body>
-    <!-- drawing: the pattern opened with Edit (or made with New, or imported); back goes home -->
+    <!-- drawing: the pattern opened with Edit (or a new one, or imported); back goes home -->
+    <!-- every view's bar: back, title, actions; at the right, how things are shown -->
     <header id="appBar" class="appBar">
       <button id="drawBackBtn" class="back" data-tooltip="Back to the library" aria-label="Back"><i class="las la-arrow-left"></i></button>
       <h1 id="title">Draw</h1>
@@ -75,9 +76,11 @@
         </div>
       </div>
       <button id="yarnsBtn" class="act" data-tooltip="Your yarns: add them, change their colors"><i class="las la-palette"></i><span class="label">Yarns</span></button>
+      <span class="spacer"></span>
+      <!-- the pattern seen in a palette, as in the library; it keeps its yarns (src/palette-menu.ts) -->
+      <div id="drawPalette"></div>
       <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
       <div id="drawStitch"></div>
-      <span class="spacer"></span>
     </header>
 
     <!-- colors and drawing tools, a rail down the left -->
@@ -155,6 +158,7 @@
             <button id="cameraMirrorBtn" title="As in a mirror"><i class="las la-exchange-alt"></i> Mirror</button>
             <select id="cameraPick" title="Which camera" hidden></select>
           </div>
+          <span class="spacer"></span>
           <div id="previewModes" class="choices previewModes" title="What the preview shows · hold P to peek at the picture">
             <span class="what">Preview</span>
             <div class="toggle" data-on="knit">
@@ -162,10 +166,8 @@
               <button data-mode="knit" title="The stitches, knitted">Knitted</button>
             </div>
           </div>
-          <span class="spacer"></span>
           <!-- what it is knitted in: its own colors, yarns of the catalog, a palette (src/palette-menu.ts) -->
           <div id="importPalette"></div>
-          <button id="importDoneBtn" class="primary" title="Add it to the library">Add to library</button>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
         <!-- no picture yet: where from -->
@@ -184,6 +186,7 @@
               <span id="cameraCount" class="cameraCount" hidden></span>
             </figure>
           </div>
+          <div class="importSide">
           <div class="controls">
             <div id="imageControls">
               <details class="group viewGroup">
@@ -201,6 +204,8 @@
               <button id="indexedProcessBtn">Process with the importer</button>
             </div>
             <div id="stitchControls" class="stitchControls"></div>
+          </div>
+            <div class="importDone"><button id="importDoneBtn" class="primary" title="Add it to the library">Add to library</button></div>
           </div>
         </div>
       </div>
@@ -257,15 +262,12 @@
       <div class="dialog library" role="dialog" aria-label="Library">
         <header class="viewBar">
           <h1 class="home"><button id="homeBtn" title="Start page">pixinit</button></h1>
-          <button id="newBtn" class="act" title="A new pattern, to draw"><i class="las la-file"></i> New</button>
+          <button id="newBtn" class="act" title="A new pattern, to draw"><i class="las la-pencil-alt"></i> Draw</button>
           <!-- Import and Machine open full-page views; each one's back button (on the left) comes back here -->
           <button id="importViewBtn" class="act" title="A picture into stitches: from a file or your camera"><i class="las la-image"></i> Picture</button>
           <input id="filepicker" type="file" accept="image/*" hidden />
           <!-- experimental: a Game Boy game played knitted (src/play-view.ts) -->
           <button id="playBtn" class="act" title="Play a Game Boy game, knitted"><i class="las la-gamepad"></i> Play</button>
-          <span class="spacer"></span>
-          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
-          <div id="homeStitch"></div>
           <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->
           <div class="anchor">
             <button id="backupBtn" class="act" title="Your whole library as one file"><i class="las la-archive"></i> Backups <i class="las la-angle-down caret"></i></button>
@@ -277,6 +279,11 @@
           </div>
           <button id="homeYarnsBtn" class="act" title="Your yarns: add them, change their colors"><i class="las la-palette"></i> Yarns</button>
           <button id="serialBtn" class="act"><i class="las la-plug"></i> Machine</button>
+          <span class="spacer"></span>
+          <!-- the library seen in a palette; the patterns keep their yarns (src/palette-menu.ts) -->
+          <div id="homePalette"></div>
+          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <div id="homeStitch"></div>
         </header>
         <div class="libBody">
           <div class="libStage"><canvas id="libPreview"></canvas><p id="libEmpty" class="libEmpty" hidden>Nothing here yet. Draw or import a pattern and it’s kept here.</p><span id="libZoom" class="zoom"></span></div>
@@ -284,6 +291,8 @@
           <aside class="libSide">
             <input id="libName" class="nameField" aria-label="Name" />
             <div id="libFacts" class="libFacts"></div>
+            <!-- its yarns (beside the ones it's shown in), and whether the catalog has them -->
+            <section id="libYarns" class="libYarns"></section>
             <span class="spacer"></span>
             <button id="libEditBtn" class="primary" title="Draw on it (Enter)"><i class="las la-pen"></i> Edit</button>
             <div class="anchor share">
@@ -310,14 +319,6 @@
           <h2>Play</h2>
           <input id="playRomFile" type="file" accept=".gb,.gbc" hidden />
           <span id="playTitle" class="playTitle"></span>
-          <span id="playNote" class="playNote" role="status"></span>
-          <span class="spacer"></span>
-          <!-- how many stitches the screen is knitted in, or its pixels as they are -->
-          <span id="playRes" class="choices" title="How the screen is shown"></span>
-          <!-- what the 4 shades are knitted in: your yarns, or a palette (src/palette-menu.ts) -->
-          <div id="playPalette"></div>
-          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
-          <div id="playStitch"></div>
           <!-- pausing is capturing: the timeline, the crop, the width, into the library -->
           <button id="playPauseBtn"></button>
           <button id="playSoundBtn" class="icon" title="Sound on and off (M)"></button>
@@ -346,6 +347,14 @@
               <p class="note">A gamepad works too: its buttons as a Game Boy's, its top button pauses.</p>
             </div>
           </div>
+          <span id="playNote" class="playNote" role="status"></span>
+          <span class="spacer"></span>
+          <!-- how many stitches the screen is knitted in, or its pixels as they are -->
+          <span id="playRes" class="choices" title="How the screen is shown"></span>
+          <!-- what the 4 shades are knitted in: your yarns, or a palette (src/palette-menu.ts) -->
+          <div id="playPalette"></div>
+          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <div id="playStitch"></div>
           <button id="playFullBtn" class="icon"></button>
         </header>
         <div class="playBody">

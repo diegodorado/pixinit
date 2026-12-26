@@ -20,6 +20,8 @@ import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
 import { importLibrary, libraryFileName, libraryToJson } from './library-file.ts'
 import { createLibraryView } from './library-view.ts'
+import { mountPaletteMenu } from './palette-menu.ts'
+import { findPalette, patternPalettes, PICTURE, pictureThreads } from './palettes.ts'
 import { createPlayView } from './play-view.ts'
 import { nameField } from './name-field.ts'
 import {
@@ -124,6 +126,10 @@ const setCatalog = (next: string[]) => {
 let mouseDown = false
 /** Threads shown while choosing a color in the picker; null when not previewing. */
 let previewThreads: string[] | null = null
+/** The palette patterns are seen in, here and in the library (its id); they keep their own yarns. */
+let seenIn = PICTURE
+/** One only looked at, under the pointer in the menu. */
+let tryingPalette: string | null = null
 let x = 0
 let y = 0
 let cellWidth: number
@@ -148,7 +154,15 @@ const render = () => {
   drawKnit()
 }
 
-const shownThreads = () => previewThreads ?? threads
+const palettes = () => patternPalettes(threads.slice(0, colors), catalog)
+
+/** The yarns the canvas is seen in: those being chosen, else its own or the palette's. */
+const shownThreads = () => {
+  const id = tryingPalette ?? seenIn
+  if (previewThreads || id === PICTURE) return previewThreads ?? threads
+  const palette = findPalette(palettes(), id)
+  return palette.id === PICTURE ? threads : pictureThreads(threads.slice(0, colors), palette, catalog)
+}
 
 // --- drawing tools
 
@@ -1119,6 +1133,10 @@ const libraryView = createLibraryView({
   show: (id) => showFromLibrary(id),
   edit: (id) => openFromLibrary(id),
   catalog: () => catalog,
+  palette: () => seenIn,
+  setPalette: (id) => {
+    seenIn = id
+  },
   addYarns: (yarns) => setCatalog([...catalog, ...yarns]),
   // the pattern on the canvas was deleted: the canvas stays, as a new one (kept again if drawn on)
   deleted: (id) => {
@@ -1186,6 +1204,32 @@ const changePaletteIndex = (i: number) => {
   updateSelectedColor()
 }
 
+const drawPalette = mountPaletteMenu($('drawPalette'), 'See it in a palette: the pattern keeps its own yarns', {
+  groups: () => palettes(),
+  kept: () => seenIn,
+  opening: () => closeThreadPicker(),
+  preview: (p) => {
+    // back on the one kept: nothing is tried
+    tryingPalette = p.id === findPalette(palettes(), seenIn).id ? null : p.id
+    updateSelectedColor()
+    render()
+  },
+  keep: (p) => seeIn(p.id),
+})
+
+const seeIn = (id: string) => {
+  seenIn = id
+  tryingPalette = null
+  updateSelectedColor()
+  render()
+}
+
+/** Choose a slot's yarn: the pattern in its own yarns, or the change wouldn't be seen. */
+const chooseYarn = (slot: number) => {
+  if (seenIn !== PICTURE) seeIn(PICTURE)
+  picker.open(slot)
+}
+
 const updateSelectedColor = () => {
   const shown = shownThreads()
   paletteBtns.forEach((btn, i) => {
@@ -1193,6 +1237,8 @@ const updateSelectedColor = () => {
     btn.style.backgroundColor = shown[i]
   })
   cursor.style.background = shown[paletteIndex]
+  // its yarns may have changed (not under the pointer in the menu)
+  if (tryingPalette === null) drawPalette.refresh()
   picker.update()
 }
 
@@ -1419,6 +1465,11 @@ const updateViewButtons = () => {
   $('yarnsBtn').classList.toggle('open', view === 'yarns')
   $('playBtn').classList.toggle('open', view === 'play')
   document.body.dataset.view = view
+  // the palette or the catalog may have changed in another view
+  if (view === 'draw') {
+    updateSelectedColor()
+    render()
+  } else drawPalette.close()
 }
 
 /** The view in the address (?view=…); `push` adds a Back step. */
@@ -1569,7 +1620,7 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   btn.addEventListener('contextmenu', (e) => {
     e.preventDefault()
     e.stopPropagation()
-    if (!drag?.active) picker.open(slot)
+    if (!drag?.active) chooseYarn(slot)
   })
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
@@ -1579,7 +1630,7 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
       timer = setTimeout(() => {
         suppressClick = true
         drag = null
-        picker.open(slot)
+        chooseYarn(slot)
       }, LONG_PRESS_MS)
   })
   btn.addEventListener('pointermove', (e) => {
@@ -1601,7 +1652,7 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
         left: `${r.left}px`,
         width: `${r.width}px`,
         height: `${r.height}px`,
-        backgroundColor: threads[drag.at],
+        backgroundColor: shownThreads()[drag.at],
       })
       document.body.append(ghost)
       drag.ghost = ghost

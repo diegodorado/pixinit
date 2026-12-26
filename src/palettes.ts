@@ -180,69 +180,111 @@ const setName = (set: Yarn[]) => {
   return name[0].toUpperCase() + name.slice(1)
 }
 
-/** The start of a catalog set's id; the rest is its yarns. */
+/** The start of a catalog set's id; the rest is its family's yarns. */
 const SET = 'set:'
 
-let lastSets: { key: string; sets: Palette[] } | null = null
+/** Sets of 2, 3 and 4 yarns (by number), each with the ones before it in it: one palette, at every size. */
+type Family = Yarn[][]
 
-/** Up to `count` sets of `n` yarns of the catalog that go well together, best first, unlike each other. */
-export const catalogSets = (catalog: string[], n: number, count = 10): Palette[] => {
-  const key = `${n}/${count}/${catalog.join()}`
-  if (lastSets?.key === key) return lastSets.sets
+/** The families found for the catalog last asked about. */
+let found: { catalog: string; families: Family[] } = { catalog: '', families: [] }
+
+/**
+ * Up to 10 sets of `n` yarns of the catalog that go well together, best first, unlike each other.
+ * The same ones for 2, 3 and 4 colors, as with the named palettes.
+ */
+export const catalogSets = (catalog: string[], n: number): Palette[] => {
+  const key = catalog.join()
+  if (found.catalog !== key) found = { catalog: key, families: findFamilies(catalog, 10) }
+  const names = new Map<string, number>()
+  return found.families
+    .filter((sets) => sets[n])
+    .map((sets) => {
+      // named by its 2 yarns, which are in all of its sets
+      const name = setName(sets[2])
+      const times = (names.get(name) ?? 0) + 1
+      names.set(name, times)
+      return {
+        id: SET + sets[sets.length - 1].map((y) => y.hex).join(''),
+        name: times > 1 ? `${name} ${times}` : name,
+        colors: sets[n].map((y) => y.hex),
+      }
+    })
+}
+
+const without = (set: Yarn[], yarn: Yarn) => set.filter((y) => y !== yarn)
+
+/**
+ * The best family ending in `set`, and the sum of its sets' scores; null if there's none good enough.
+ * Its most colorful yarn stays to the end: it's what makes them look alike.
+ */
+const familyOf = (set: Yarn[], main: Yarn): { sets: Family; sum: number } | null => {
+  const score = setScore(set)
+  if (score < LEAST_SCORE) return null
+  if (set.length === 2) return { sets: [[], [], set], sum: score }
+  let best: { sets: Family; sum: number } | null = null
+  for (const y of set) {
+    const smaller = y === main ? null : familyOf(without(set, y), main)
+    if (smaller && (!best || smaller.sum > best.sum)) best = smaller
+  }
+  return best && { sets: [...best.sets, set], sum: best.sum + score }
+}
+
+const findFamilies = (catalog: string[], count: number): Family[] => {
   const yarns = mostDifferent(
     catalog.map((hex) => ({ hex, lab: hexToOklab(hex), ...hexToOklch(hex) })),
     MAX_TRIED,
   ).sort((p, q) => q.L - p.L)
-  const found: { set: Yarn[]; score: number }[] = []
-  const tryFrom = (from: number, set: Yarn[]) => {
-    if (set.length === n) {
-      const score = setScore(set)
-      if (score >= LEAST_SCORE) found.push({ set, score })
-      return
+
+  /** The families up to sets of `size`, best first. */
+  const upTo = (size: number) => {
+    const all: { sets: Family; score: number }[] = []
+    const tryFrom = (from: number, set: Yarn[]) => {
+      if (set.length === size) {
+        const family = familyOf(
+          set,
+          set.reduce((p, q) => (q.C > p.C ? q : p)),
+        )
+        if (family) all.push({ sets: family.sets, score: family.sum / (size - 1) })
+        return
+      }
+      for (let i = from; i < yarns.length; i++) {
+        // too close to the one before: no set with both is offered
+        if (set.length && set[set.length - 1].L - yarns[i].L < GAPS[size].least) continue
+        tryFrom(i + 1, [...set, yarns[i]])
+      }
     }
-    for (let i = from; i < yarns.length; i++) {
-      // too close to the one before: no set with both is offered
-      if (set.length && set[set.length - 1].L - yarns[i].L < GAPS[n].least) continue
-      tryFrom(i + 1, [...set, yarns[i]])
-    }
+    tryFrom(0, [])
+    return all.sort((p, q) => q.score - p.score)
   }
-  tryFrom(0, [])
-  found.sort((p, q) => q.score - p.score)
-  // best first, but one like those already picked gives way to one that isn't
-  const picked: Yarn[][] = []
-  let mostShared = Math.max(1, n - 2)
+  // a catalog with no good set of 4 may have one of 3, or 2
+  let size = 4
+  let all = upTo(size)
+  while (!all.length && size > 2) all = upTo(--size)
+
+  // best first, but one like those already picked gives way to one that isn't; never the same set twice
+  const same = (p: Yarn[], q: Yarn[]) => p.every((y, i) => y === q[i])
+  const picked: Family[] = []
   while (picked.length < count) {
-    let best: Yarn[] | null = null
+    let best: Family | null = null
     let bestScore = 0
-    for (const { set, score } of found) {
+    for (const { sets, score } of all) {
       if (score <= bestScore) break
-      const shared = picked.map((p) => p.filter((y) => set.includes(y)).length)
-      const most = Math.max(0, ...shared)
-      if (most > mostShared) continue
+      if (picked.some((p) => p.some((set, n) => n >= 2 && same(set, sets[n])))) continue
+      const shared = picked.map((p) => p[size].filter((y) => sets[size].includes(y)).length)
       const used = shared.reduce((a, b) => a + b, 0)
-      const s = score - (0.3 * most) / n - (0.1 * used) / n
-      if (s > bestScore) [best, bestScore] = [set, s]
+      const s = score - (0.3 * Math.max(0, ...shared)) / size - (0.1 * used) / size
+      if (s > bestScore) [best, bestScore] = [sets, s]
     }
-    if (best) picked.push(best)
-    // no more that different: then those with one yarn changed
-    else if (mostShared < n - 1) mostShared = n - 1
-    else break
+    if (!best) break
+    picked.push(best)
   }
-  const names = new Map<string, number>()
-  const sets = picked.map((set) => {
-    const name = setName(set)
-    const times = (names.get(name) ?? 0) + 1
-    names.set(name, times)
-    const colors = set.map((y) => y.hex)
-    return { id: SET + colors.join(''), name: times > 1 ? `${name} ${times}` : name, colors }
-  })
-  lastSets = { key, sets }
-  return sets
+  return picked
 }
 
 /**
- * The palette with an id, in the groups offered. A set of yarns not offered now (another number of
- * colors, the catalog changed): the best set. Anything else unknown: the first palette.
+ * The palette with an id, in the groups offered. A set of yarns not offered now (the
+ * catalog changed): the best set. Anything else unknown: the first palette.
  */
 export const findPalette = (groups: PaletteGroup[], id: string | null): Palette => {
   const all = groups.flatMap((g) => g.items)
@@ -290,8 +332,8 @@ const onSlots = (picture: SlotColors, palette: string[]): SlotColors => {
   return out.map((c) => c ?? left.shift() ?? null)
 }
 
-/** The palettes a picture can be knitted in: its own colors, your catalog's yarns, the named ones. */
-export const picturePalettes = (picture: SlotColors, catalog: string[]): PaletteGroup[] => {
+/** The palettes for any picture or pattern: your catalog's yarns, and the named ones. */
+const sharedPalettes = (picture: SlotColors, catalog: string[]): PaletteGroup[] => {
   const n = picture.length
   const closest = threadsForColors(
     picture.map((c) => (c ? hexToOklab(c) : null)),
@@ -299,19 +341,30 @@ export const picturePalettes = (picture: SlotColors, catalog: string[]): Palette
   ).slice(0, n)
   return [
     {
-      title: 'This picture',
-      items: [
-        { id: PICTURE, name: 'Picture yarns', colors: byLightness(present(picture)) },
-        ...harmonies(present(picture), n),
-      ],
-    },
-    {
       title: 'Your catalog',
       items: [{ id: CLOSEST, name: 'Closest match', colors: byLightness(closest) }, ...catalogSets(catalog, n)],
     },
     { title: 'Palettes', items: namedPalettes(n) },
   ]
 }
+
+/** The palettes a picture can be knitted in: its own colors (and harmonies of them), and the shared ones. */
+export const picturePalettes = (picture: SlotColors, catalog: string[]): PaletteGroup[] => [
+  {
+    title: 'This picture',
+    items: [
+      { id: PICTURE, name: 'Picture yarns', colors: byLightness(present(picture)) },
+      ...harmonies(present(picture), picture.length),
+    ],
+  },
+  ...sharedPalettes(picture, catalog),
+]
+
+/** The palettes a pattern can be shown in: its own yarns, and the shared ones. */
+export const patternPalettes = (own: string[], catalog: string[]): PaletteGroup[] => [
+  { title: 'This pattern', items: [{ id: PICTURE, name: 'From pattern', colors: byLightness(own) }] },
+  ...sharedPalettes(own, catalog),
+]
 
 /** The yarn of every slot (the pattern's threads) for a picture in a palette. */
 export const pictureThreads = (picture: SlotColors, palette: Palette, catalog: string[]): string[] => {

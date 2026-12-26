@@ -11,6 +11,7 @@ import {
   harmonies,
   namedPalettes,
   type Palette,
+  patternPalettes,
   PICTURE,
   picturePalettes,
   pictureThreads,
@@ -44,25 +45,43 @@ test('harmonies: in clear steps, whatever the picture', () => {
     for (const n of COUNTS) for (const p of harmonies(picture, n)) check(p, n, STEP[n])
 })
 
-test('catalog sets: only its yarns, in clear steps, none twice, the same every time', () => {
+test('catalog sets: only its yarns, in clear steps, the same every time', () => {
   for (const n of COUNTS) {
     const sets = catalogSets(DEFAULT_CATALOG, n)
-    // of 8 yarns, not 10 good sets of 4
-    assert.equal(sets.length, n === 4 ? 8 : 10, `${n} colors`)
+    assert.ok(sets.length >= 5, `${sets.length} of ${n} colors`)
     for (const p of sets) {
       check(p, n, STEP[n])
       assert.ok(p.colors.every((c) => DEFAULT_CATALOG.includes(c)))
     }
-    assert.equal(new Set(sets.map((p) => p.id)).size, sets.length)
-    assert.equal(new Set(sets.map((p) => p.name)).size, sets.length)
-    catalogSets(DEFAULT_CATALOG, 2, 1)
+    for (const key of ['id', 'name', 'colors'] as const)
+      assert.equal(new Set(sets.map((p) => String(p[key]))).size, sets.length, `${key}, ${n} colors`)
+    catalogSets(['#ffffff', '#000000'], 2)
     assert.deepEqual(catalogSets(DEFAULT_CATALOG, n), sets)
   }
 })
 
-test('catalog sets: none of yarns too alike, or too few; a large catalog is quick', () => {
+test('catalog sets: the same ones for 2, 3 and 4 colors, each with the smaller one in it', () => {
+  const [two, three, four] = COUNTS.map((n) => catalogSets(DEFAULT_CATALOG, n))
+  for (const bigger of [three, four]) {
+    assert.deepEqual(
+      bigger.map((p) => [p.id, p.name]),
+      two.map((p) => [p.id, p.name]),
+    )
+  }
+  two.forEach((p, i) => {
+    assert.ok(p.colors.every((c) => three[i].colors.includes(c)))
+    assert.ok(three[i].colors.every((c) => four[i].colors.includes(c)))
+    // what gives it its character is in all of them
+    const main = four[i].colors.reduce((a, b) => (hexToOklch(b).C > hexToOklch(a).C ? b : a))
+    assert.ok(p.colors.includes(main), p.name)
+  })
+})
+
+test('catalog sets: none of yarns too alike; of few yarns, the sets there are; a large catalog is quick', () => {
   assert.deepEqual(catalogSets(['#ffd0d0', '#ffd8d0', '#d0ffd8', '#d0d8ff'], 2), [])
+  assert.deepEqual(catalogSets([], 2), [])
   assert.deepEqual(catalogSets(['#ffffff', '#000000'], 3), [])
+  assert.deepEqual(catalogSets(['#ffffff', '#000000'], 2)[0].colors, ['#ffffff', '#000000'])
   const many = Array.from({ length: 200 }, (_, i) => `#${((i * 7919 * 1031) % 0xffffff).toString(16).padStart(6, '0')}`)
   const t = performance.now()
   assert.equal(catalogSets(many, 4).length, 10)
@@ -99,4 +118,14 @@ test('a palette no longer offered: a set gives the best set, the rest the first'
   assert.equal(findPalette(groups, 'nope').id, PICTURE)
   assert.equal(findPalette(groups, null).id, PICTURE)
   assert.equal(findPalette(groups, 'set:#123456#abcdef').id, catalogSets(DEFAULT_CATALOG, 2)[0].id)
+})
+
+test('a pattern: its own yarns first; a set picked with another number of colors is the same one', () => {
+  const groups = patternPalettes(['#444444', '#eeeeee'], DEFAULT_CATALOG)
+  assert.deepEqual(findPalette(groups, PICTURE).colors, ['#eeeeee', '#444444'])
+  const four = catalogSets(DEFAULT_CATALOG, 4)[2]
+  const two = findPalette(groups, four.id)
+  assert.equal(two.id, four.id)
+  assert.equal(two.colors.length, 2)
+  assert.equal(findPalette(groups, 'denim').colors.length, 2)
 })
