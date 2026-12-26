@@ -49,8 +49,8 @@ export interface PipelineSettings {
    * yarn, more edges the higher; dithering leaves those stitches alone (see outlineStitches).
    */
   outline: number
-  /** Yarns from the picture's own colors, or the nearest ones in the catalog. */
-  yarns: 'picture' | 'catalog'
+  /** What it's knitted in: a palette's id (palettes.ts); the picture's own colors, unless another was picked. */
+  palette: string
   /** After the colors: patches smaller than this many stitches take the color around them (1 = off). Not while dithering. */
   cleanup: number
   /** How the colors are spread over the stitches: nearest color ('off') or a dithering method (dither.ts). */
@@ -71,7 +71,7 @@ export const PHOTO_DEFAULTS: PipelineSettings = {
   warmth: 0.3,
   sharpen: 0.8,
   outline: 0,
-  yarns: 'catalog',
+  palette: 'picture',
   cleanup: 2,
   dither: 'off',
   ditherStrength: 1,

@@ -163,6 +163,8 @@
             </div>
           </div>
           <span class="spacer"></span>
+          <!-- what it is knitted in: its own colors, yarns of the catalog, a palette (src/palette-menu.ts) -->
+          <div id="importPalette"></div>
           <button id="importDoneBtn" class="primary" title="Add it to the library">Add to library</button>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
@@ -195,14 +197,10 @@
             </div>
             <div id="indexedNote" class="indexedNote" hidden>
               <p>This picture is already a pattern: <span id="indexedSize"></span>, one pixel per stitch. Knitted, it looks like this.</p>
-              <div class="yarnsFrom"><span class="name">Yarns</span><span id="indexedYarnsFrom" class="choices"></span></div>
-              <ul id="indexedYarns" class="yarnTable"></ul>
               <p class="hint">Use it as is, or process it with the importer to change its size, colors or cleanup.</p>
               <button id="indexedProcessBtn">Process with the importer</button>
             </div>
             <div id="stitchControls" class="stitchControls"></div>
-            <button id="matchAddAllBtn" class="addAll" title="Add every color to your catalog and knit with them">Add all</button>
-            <ul id="matchRows" class="matches"></ul>
           </div>
         </div>
       </div>
@@ -314,13 +312,10 @@
           <span id="playTitle" class="playTitle"></span>
           <span id="playNote" class="playNote" role="status"></span>
           <span class="spacer"></span>
-          <!-- what the 4 shades are knitted in: your yarns, or a palette (src/gb-palettes.ts) -->
           <!-- how many stitches the screen is knitted in, or its pixels as they are -->
           <span id="playRes" class="choices" title="How the screen is shown"></span>
-          <div class="anchor">
-            <button id="playPaletteBtn" title="What the 4 shades are knitted in (a captured frame keeps them as its yarns)"></button>
-            <ul id="playPaletteMenu" class="paletteMenu" role="menu" hidden></ul>
-          </div>
+          <!-- what the 4 shades are knitted in: your yarns, or a palette (src/palette-menu.ts) -->
+          <div id="playPalette"></div>
           <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
           <div id="playStitch"></div>
           <!-- pausing is capturing: the timeline, the crop, the width, into the library -->

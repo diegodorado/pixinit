@@ -43,8 +43,10 @@ two stages, both always in view, each with its own preview:
    outline. Each has one knob and an eye that shows the image after it in the stage's preview.
    The steps work on the picture at its own proportions, whatever the pattern's size.
 2. **Stitches.** Choose the size in stitches, the stitch ratio (height / width, from the yarn and
-   gauge), how many colors, whether the yarns come from the picture or the nearest ones in the
-   catalog, and the cleanup. The pattern is the largest centered part of the image with the
+   gauge), how many colors, the dithering and the cleanup. What it's knitted in is picked in the
+   bar (`src/palettes.ts`): the picture's own colors, harmonies made from its main one, the nearest
+   yarns of the catalog, sets of the catalog's yarns that go well together, or a named palette;
+   all but the picture's own and the nearest go on by lightness. The pattern is the largest centered part of the image with the
    pattern's knitted shape (dimmed outside it in stage 1's preview), averaged down to stitches, so
    it isn't stretched once knit. Its preview shows the final stitches at that ratio, so every
    change in stage 1 shows up there too.

@@ -1,8 +1,9 @@
 // The import view: one preview on the left, the picture (after the transform and the preprocess)
 // or the stitches knitted, and the controls on the right: Transform (zoom, pan, rotation) and
 // Preprocess (the image steps: turned on or off, reordered, each with a knob), both folded; then
-// the stitches: size, stitch ratio, how many colors, the dithering, the outline, the cleanup and
-// the yarns. Opened by every import; everything in it is one undo step, which Cancel (in the app)
+// the stitches: size, stitch ratio, how many colors, the dithering, the outline and the cleanup.
+// What it's knitted in (its own colors, yarns of the catalog, a palette) is picked in the bar; the
+// pattern keeps those colors, in the catalog or not. Opened by every import; everything in it is one undo step, which Cancel (in the app)
 // takes back.
 import {
   type Held,
@@ -12,22 +13,12 @@ import {
   pipelineImage,
   saveSettings,
   sourceRect,
-  yarnsFor,
 } from './import-image.ts'
-import { hexToOklab } from './color.ts'
 import { DITHER_INFO, DITHER_METHODS, type DitherMethod } from './dither.ts'
 import { KnitRenderer } from './knit-render.ts'
-import {
-  MAX_ASPECT,
-  MAX_HEIGHT,
-  MAX_WIDTH,
-  MIN_ASPECT,
-  MIN_SIZE,
-  pickThread,
-  SAME_COLOR,
-  yarnMatches,
-  threadsForColors,
-} from './pattern.ts'
+import { MAX_ASPECT, MAX_HEIGHT, MAX_WIDTH, MIN_ASPECT, MIN_SIZE, oklabToHex } from './pattern.ts'
+import { mountPaletteMenu } from './palette-menu.ts'
+import { findPalette, type Palette, PICTURE, picturePalettes, pictureThreads } from './palettes.ts'
 import {
   CLEANUP_KNOB,
   DITHER_STRENGTH_KNOB,
@@ -65,7 +56,6 @@ export interface ImportHost {
   closed(): void
   showPattern(): void
   setColors(n: number): void
-  addYarn(color: string): void
   closeThreadPicker(): void
   /** Shown until closed. */
   showError(message: string): void
@@ -73,6 +63,53 @@ export interface ImportHost {
 }
 
 export function createImportDialog(app: ImportHost) {
+  // ---- what the picture is knitted in ----
+
+  /** A picture that already is a pattern shown (see openIndexed), and its palette: not remembered. */
+  let shown: Indexed | null = null
+  let shownPalette = PICTURE
+
+  /** The picture's color for each slot. */
+  const pictureColors = () => {
+    const of = indexed && shown ? shown.colors : (app.held?.colors ?? []).map((c) => c && oklabToHex(c))
+    return Array.from({ length: app.colors }, (_, slot) => of[slot] ?? null)
+  }
+  const palettes = () => picturePalettes(pictureColors(), app.catalog)
+  const keptPalette = () => (indexed ? shownPalette : (app.held?.settings.palette ?? PICTURE))
+
+  /** The yarns of a palette (the one kept) on the picture's colors. */
+  const wearPalette = (p: Palette = findPalette(palettes(), keptPalette())) => {
+    app.threads = pictureThreads(pictureColors(), p, app.catalog)
+  }
+
+  const paletteMenu = mountPaletteMenu($('importPalette'), 'What it is knitted in', {
+    groups: palettes,
+    kept: keptPalette,
+    // it's the stitches that change
+    opening: () => {
+      if (mode === 'picture' && !indexed) switchMode('knit')
+    },
+    preview: (p) => {
+      wearPalette(p)
+      repaintYarns()
+    },
+    keep: (p) => {
+      if (indexed) shownPalette = p.id
+      else if (app.held) {
+        app.held.settings = { ...app.held.settings, palette: p.id }
+        saveSettings(app.held)
+      }
+      wearPalette(p)
+      repaintYarns()
+    },
+  })
+
+  /** The same stitches in other yarns. */
+  const repaintYarns = () => {
+    if (indexed) paintKnitPreview()
+    else renderImportPreview()
+  }
+
   /**
    * Redraw the pattern from the held image; a new palette (and yarns) if `repalette`. While the
    * import dialog is open only its previews change: the app shows the result on Done.
@@ -81,9 +118,13 @@ export function createImportDialog(app: ImportHost) {
     const held = app.held
     if (!held) return
     app.cells = pipelineCells(held, app, app.catalog, repalette).cells
-    if (repalette) app.threads = yarnsFor(held, app.colors, app.catalog)
+    if (repalette) wearPalette()
     if (importModal.hidden) app.showPattern()
-    else renderImportPreview()
+    else {
+      // other colors: the palettes made from them follow
+      if (repalette) paletteMenu.refresh()
+      renderImportPreview()
+    }
   }
 
   /** Find the person and the face once, when Background is turned on; then redraw. */
@@ -117,13 +158,9 @@ export function createImportDialog(app: ImportHost) {
   const viewSummary = $('viewSummary')
   const imageControls = $('imageControls')
   const stitchControls = $('stitchControls')
-  const matchRows = $('matchRows')
-  const matchAddAllBtn = $<HTMLButtonElement>('matchAddAllBtn')
 
   /** What the preview shows: the picture after the preprocess, or the stitches knitted. */
   let mode: 'picture' | 'knit' = 'knit'
-
-  const currentMatches = () => (app.held ? yarnMatches(app.held.colors, app.threads, app.colors) : [])
 
   /** Knobs that only change how the same yarns go on the stitches: no new palette. */
   const STITCH_ONLY: (keyof PipelineSettings)[] = [DITHER_STRENGTH_KNOB.key, OUTLINE_KNOB.key]
@@ -299,12 +336,11 @@ export function createImportDialog(app: ImportHost) {
     importPreview.hidden = picture && !both
   }
 
-  /** The preview (the picture, or the stitches knitted) and the yarn rows. */
+  /** The preview: the picture, or the stitches knitted. */
   const renderImportPreview = () => {
     const held = app.held
     if (!held) return
     showMode()
-    renderMatchRows()
     if (mode === 'knit' && !peeking) {
       paintKnitPreview()
       // fading in: the picture over it follows (a camera frame, a resized window)
@@ -327,30 +363,10 @@ export function createImportDialog(app: ImportHost) {
     }
   }
 
-  const renderMatchRows = () => {
-    const held = app.held
-    if (!held) return
-    const fromPicture = held.settings.yarns === 'picture'
-    const matches = currentMatches()
-    const swatch = (c: string) => `<span class="swatch" style="background-color:${c}"></span>`
-    matchRows.innerHTML = matches
-      .map(({ slot, exact, yarn, distance }) => {
-        const head = `<span class="slot">${slot + 1}</span>`
-        if (!exact)
-          return `<li>${head}${swatch(yarn)}<code>${yarn}</code><span class="note">transparent in the image</span></li>`
-        if (fromPicture)
-          return `<li>${head}${swatch(yarn)}<code>${yarn}</code><span class="note">${
-            app.catalog.includes(yarn) ? 'in your catalog' : 'added to your catalog on Done'
-          }</span></li>`
-        const same = distance < SAME_COLOR
-        const inCatalog = app.catalog.includes(exact)
-        return `<li>${head}${swatch(exact)}<code>${exact}</code><span class="arrow">→</span>${swatch(yarn)}<code>${yarn}</code><span class="note">${
-          same ? 'same color' : `ΔE ${Math.round(distance * 100)}`
-        }</span><button data-slot="${slot}" ${same ? 'disabled' : ''}>${inCatalog ? 'Use' : 'Add'}</button></li>`
-      })
-      .join('')
-    matchAddAllBtn.hidden = fromPicture
-    matchAddAllBtn.disabled = !matches.some((m) => m.exact && m.distance >= SAME_COLOR)
+  const switchMode = (next: typeof mode) => {
+    mode = next
+    renderImportPreview()
+    morphPreview()
   }
 
   /** The Transform rows (zoom, pan, rotation), and the Preprocess rows in their order, each with a drag handle. */
@@ -443,7 +459,7 @@ export function createImportDialog(app: ImportHost) {
     )
   }
 
-  /** Stage 2 controls: colors, where the yarns come from, cleanup. */
+  /** Stage 2 controls: size, colors, dithering, cleanup. */
   const buildStitchControls = () => {
     stitchControls.innerHTML = `
     <div class="field" title="Pattern size in stitches"><span class="name">Size</span><span class="size">
@@ -462,14 +478,7 @@ export function createImportDialog(app: ImportHost) {
     ).join('')}</span></div>
     <div class="field" title="How much of the in-between tones the dithering makes: 0 is the nearest yarn"><span class="name">Strength</span><span class="control">${knobInput(DITHER_STRENGTH_KNOB)}</span></div>
     <div class="field" title="The darker side of edges in the darkest yarn, one stitch thick; the dithering goes around it. Higher: more edges"><span class="name">Outline</span><span class="control">${knobInput(OUTLINE_KNOB)}</span></div>
-    <div class="field" title="Patches smaller than this many stitches take the color around them (off while dithering: it would erase the dither)"><span class="name">Cleanup</span><span class="control">${knobInput(CLEANUP_KNOB)}</span></div>
-    <details class="group yarnGroup"><summary class="field" title="Show the yarn for each color"><span class="name">Yarns</span><span class="choices">
-      <button data-yarns="picture" title="Each color exactly as in the picture">from the picture</button>
-      <button data-yarns="catalog" title="The nearest yarn in your catalog for each color">from your catalog</button>
-    </span><span class="addAllSlot"></span></summary></details>`
-    stitchControls.querySelector('.addAllSlot')!.append(matchAddAllBtn)
-    // the color rows fold into the Yarns group; its buttons stay in view
-    stitchControls.querySelector('.yarnGroup')!.append(matchRows)
+    <div class="field" title="Patches smaller than this many stitches take the color around them (off while dithering: it would erase the dither)"><span class="name">Cleanup</span><span class="control">${knobInput(CLEANUP_KNOB)}</span></div>`
     updateStitchControls()
   }
 
@@ -510,8 +519,6 @@ export function createImportDialog(app: ImportHost) {
     if (!held) return
     for (const b of stitchControls.querySelectorAll<HTMLElement>('[data-colors]'))
       b.classList.toggle('selected', Number(b.dataset.colors) === app.colors)
-    for (const b of stitchControls.querySelectorAll<HTMLElement>('[data-yarns]'))
-      b.classList.toggle('selected', b.dataset.yarns === held.settings.yarns)
     const dithering = held.settings.dither !== 'off'
     for (const b of stitchControls.querySelectorAll<HTMLElement>('[data-dither]'))
       b.classList.toggle('selected', b.dataset.dither === held.settings.dither)
@@ -575,62 +582,13 @@ export function createImportDialog(app: ImportHost) {
   /** Put a picture that already is a pattern on the canvas as it is (no view; the app shows it). */
   const useIndexed = (ix: Indexed) => {
     shown = ix
-    // the nearest catalog yarn for each color, all different
-    nearest = threadsForColors(ix.colors.map(hexToOklab), app.catalog).slice(0, ix.colors.length)
-    fromCatalog = ix.colors.map(() => false)
+    shownPalette = PICTURE
     app.width = ix.width
     app.height = ix.height
     app.colors = ix.colors.length
     app.cells = ix.cells
-    applyIndexedYarns()
-  }
-
-  /** The picture shown as a pattern, the nearest catalog yarn for each of its colors, and which slots use it. */
-  let shown: Indexed | null = null
-  let nearest: string[] = []
-  let fromCatalog: boolean[] = []
-
-  /** Each slot knitted in its picture color or its nearest catalog yarn, as chosen. */
-  const applyIndexedYarns = () => {
-    let threads = app.threads
-    shown!.colors.forEach((c, slot) => (threads = pickThread(threads, slot, fromCatalog[slot] ? nearest[slot] : c)))
-    app.threads = threads
-  }
-
-  /** The yarn rows: for each slot its picture color or the nearest catalog yarn, and the switch for all. */
-  const renderIndexedYarns = () => {
-    const ix = shown!
-    const all = (v: boolean) => fromCatalog.every((f) => f === v)
-    const swatch = (c: string) => `<span class="swatch" style="background-color:${c}"></span>`
-    const choice = (slot: number, catalog: boolean, c: string) =>
-      `<button class="yarnChoice${fromCatalog[slot] === catalog ? ' selected' : ''}" data-slot="${slot}" data-from="${
-        catalog ? 'catalog' : 'picture'
-      }" title="${catalog ? 'The nearest yarn in your catalog' : 'Exactly as in the picture'}">${swatch(c)}<code>${c}</code></button>`
-    $('indexedYarnsFrom').innerHTML =
-      `<button data-all="picture" class="${all(false) ? 'selected' : ''}" title="Each color exactly as in the picture">from the picture</button><button data-all="catalog" class="${all(true) ? 'selected' : ''}" title="The nearest yarn in your catalog for each color">from your catalog</button>`
-    $('indexedYarns').innerHTML = ix.colors
-      .map((c, slot) => {
-        const same = nearest[slot] === c
-        const note = fromCatalog[slot] || app.catalog.includes(c) ? 'in your catalog' : 'added to your catalog on Done'
-        // empty cells keep the columns lined up
-        return `<li><span class="slot">${slot + 1}</span>${choice(slot, false, c)}${
-          same ? '<span></span><span></span>' : `<span class="arrow">or</span>${choice(slot, true, nearest[slot])}`
-        }<span class="note">${note}</span></li>`
-      })
-      .join('')
-  }
-
-  /** A yarn choice clicked: for one slot, or all of them. */
-  const chooseIndexedYarns = (e: Event) => {
-    const t = e.target as HTMLElement
-    const all = t.closest<HTMLElement>('[data-all]')?.dataset.all
-    const one = t.closest<HTMLElement>('[data-slot]')
-    if (all) fromCatalog = fromCatalog.map(() => all === 'catalog')
-    else if (one) fromCatalog[Number(one.dataset.slot)] = one.dataset.from === 'catalog'
-    else return
-    applyIndexedYarns()
-    renderIndexedYarns()
-    paintKnitPreview()
+    // its colors as they are
+    app.threads = pictureThreads(ix.colors, { id: PICTURE, name: '', colors: [] }, app.catalog)
   }
 
   /**
@@ -647,7 +605,7 @@ export function createImportDialog(app: ImportHost) {
     importModal.hidden = false
     app.opened()
     $('indexedSize').textContent = `${ix.width} × ${ix.height} stitches, ${ix.colors.length} colors`
-    renderIndexedYarns()
+    paletteMenu.refresh()
     showMode()
     paintKnitPreview()
   }
@@ -673,16 +631,18 @@ export function createImportDialog(app: ImportHost) {
     if (rerun) {
       const held = app.held!
       app.cells = pipelineCells(held, app, app.catalog, true).cells
-      app.threads = yarnsFor(held, app.colors, app.catalog)
+      wearPalette()
     }
     buildStepList()
     buildStitchControls()
+    paletteMenu.refresh()
     renderImportPreview()
   }
 
   const closeImportDialog = () => {
     endIntro()
     endMorph()
+    paletteMenu.close()
     if (importModal.hidden) return
     importModal.hidden = true
     app.closed()
@@ -762,22 +722,10 @@ export function createImportDialog(app: ImportHost) {
     })
   }
 
-  /** Add the slot's image color to the catalog (unless it's there) and knit the slot with it. */
-  const useExactColor = (slot: number) => {
-    const m = currentMatches()[slot]
-    if (!m?.exact || m.distance < SAME_COLOR) return
-    app.addYarn(m.exact)
-    app.threads = pickThread(app.threads, slot, m.exact)
-  }
-
-  /** A yarn picked in the dialog: only its previews change until Done. */
-  const afterMatchChange = () => renderImportPreview()
-
   // ---- listeners
 
   importModal.addEventListener('click', (e) => e.stopPropagation())
   $('indexedProcessBtn').addEventListener('click', () => onProcess?.())
-  $('indexedNote').addEventListener('click', chooseIndexedYarns)
   // knobs, in both stages
   importModal.addEventListener('input', (e) => {
     const input = e.target as HTMLInputElement
@@ -805,9 +753,7 @@ export function createImportDialog(app: ImportHost) {
     if (!(e.target as HTMLElement).closest('.toggle')) return
     // a switch: either side, or the side shown, flips it
     const side = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]')?.dataset.mode as typeof mode | undefined
-    mode = side && side !== mode ? side : mode === 'knit' ? 'picture' : 'knit'
-    renderImportPreview()
-    morphPreview()
+    switchMode(side && side !== mode ? side : mode === 'knit' ? 'picture' : 'knit')
   })
   // hold P to peek at the picture (not while typing in a number)
   const setPeek = (on: boolean) => {
@@ -859,23 +805,10 @@ export function createImportDialog(app: ImportHost) {
     if (preset) setImportSize(Number(preset.dataset.preset), Number(preset.dataset.preset))
     const count = target.closest<HTMLElement>('[data-colors]')
     if (count) app.setColors(Number(count.dataset.colors))
-    const yarns = target.closest<HTMLElement>('[data-yarns]')?.dataset.yarns as 'picture' | 'catalog' | undefined
-    if (yarns && app.held && yarns !== app.held.settings.yarns) changeSettings({ ...app.held.settings, yarns }, true)
     const dither = target.closest<HTMLElement>('[data-dither]')?.dataset.dither as DitherMethod | undefined
     if (dither && app.held && dither !== app.held.settings.dither)
       changeSettings({ ...app.held.settings, dither }, true, false)
   })
-  matchRows.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-slot]')
-    if (!b || b.disabled) return
-    useExactColor(Number(b.dataset.slot))
-    afterMatchChange()
-  })
-  matchAddAllBtn.addEventListener('click', () => {
-    for (let slot = 0; slot < app.colors; slot++) useExactColor(slot)
-    afterMatchChange()
-  })
-
   return {
     el: importModal,
     get isOpen() {

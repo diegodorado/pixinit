@@ -17,6 +17,9 @@ export interface LibraryViewHost {
   show(id: string): void
   /** Open a pattern on the canvas and go draw. */
   edit(id: string): void
+  /** The yarns you have. */
+  catalog(): string[]
+  addYarns(yarns: string[]): void
   /** Your pattern `id` was deleted. */
   deleted(id: string): void
   closed(): void
@@ -98,14 +101,26 @@ export function createLibraryView(host: LibraryViewHost) {
       return
     }
     const { width, height, aspect, colors, threads } = it.state
+    const yarns = threads.slice(0, colors)
+    const missing = yarns.filter((t) => !host.catalog().includes(t))
     factsEl.innerHTML = `
       <dl>
         <dt>Size</dt><dd>${width} × ${height} stitches</dd>
         <dt>Stitch ratio</dt><dd>${aspect}</dd>
-        <dt>Yarns</dt><dd class="yarns">${threads
-          .slice(0, colors)
-          .map((t) => `<span><i class="dot" style="background:${t}"></i>${t}</span>`)
-          .join('')}</dd>
+        <dt>Yarns</dt><dd class="yarns">${yarns
+          .map(
+            (t) =>
+              `<span><i class="dot" style="background:${t}"></i>${t}${
+                missing.includes(t)
+                  ? `<button data-add="${t}" title="Add it to your catalog">Add</button>`
+                  : '<small title="In your catalog"><i class="las la-check"></i> in catalog</small>'
+              }</span>`,
+          )
+          .join('')}${
+          missing.length > 1
+            ? `<button data-add="${missing.join()}" title="Add the ${missing.length} yarns that aren't in your catalog">Add all to catalog</button>`
+            : ''
+        }</dd>
         <dt>Made</dt><dd>${when(it.created)}</dd>
         ${it.updated !== it.created ? `<dt>Changed</dt><dd>${when(it.updated)}</dd>` : ''}
       </dl>`
@@ -179,6 +194,13 @@ export function createLibraryView(host: LibraryViewHost) {
   })
 
   // ---- actions ----
+
+  factsEl.addEventListener('click', (e) => {
+    const yarns = (e.target as HTMLElement).closest<HTMLElement>('[data-add]')?.dataset.add
+    if (!yarns) return
+    host.addYarns(yarns.split(','))
+    showInfo()
+  })
 
   strip.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>('.thumb')

@@ -308,7 +308,7 @@ function testSteps() {
     'dither',
     'order',
     'off',
-    'yarns',
+    'palette',
   ])
   assert.deepEqual([...keys].sort(), Object.keys(PHOTO_DEFAULTS).sort())
 }

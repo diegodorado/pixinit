@@ -33,10 +33,7 @@ import {
   MAX_WIDTH,
   MIN_COLORS,
   MIN_SIZE,
-  oklabToHex,
-  pickThread,
   SLOTS,
-  threadsForColors,
 } from './pattern.ts'
 import { type Box, keepAround, personIsYarn, portraitPalette } from './portrait.ts'
 import type { Detection } from './portrait-detect.ts'
@@ -293,19 +290,6 @@ const edgeYarn = (cells: Uint8Array, inside: Uint8Array, w: number, h: number) =
   return best
 }
 
-/**
- * The yarns for the held palette: the nearest catalog yarns, or the picture's own colors (each
- * slot its exact color, spare slots keeping catalog yarns so all stay different).
- */
-export const yarnsFor = (held: Held, colors: number, catalog: string[]) => {
-  let out = threadsForColors(held.colors, catalog)
-  if (held.settings.yarns === 'picture')
-    held.colors.forEach((c, slot) => {
-      if (c && slot < colors) out = pickThread(out, slot, oklabToHex(c))
-    })
-  return out
-}
-
 // pipeline settings: the last used, one set for photos and one for pixel art
 const settingsKey = (pixelated: boolean) => (pixelated ? 'pipeline-pixel' : 'pipeline-photo')
 
@@ -320,7 +304,6 @@ export const loadSettings = (pixelated: boolean): PipelineSettings => {
           (out as Record<string, unknown>)[key] = saved[key]
       out.order = validOrder(saved.order)
       if (Array.isArray(saved.off)) out.off = defaults.order.filter((id) => saved.off.includes(id))
-      if (out.yarns !== 'picture') out.yarns = 'catalog'
       if (!validDither(out.dither)) out.dither = 'off'
       // Outline was an image step, off by being in `off`: now it's off at 0
       if (Array.isArray(saved.off) && saved.off.includes('outline')) out.outline = 0

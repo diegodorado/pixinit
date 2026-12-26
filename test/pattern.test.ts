@@ -1,12 +1,10 @@
 // Run: yarn test
 import assert from 'node:assert/strict'
-import { hexToOklab } from '../src/color.ts'
 import {
   DEFAULT_CATALOG as C,
   brushRect,
   cellsFromImage,
   reduceColors,
-  yarnMatches,
   cropCells,
   decodeState,
   encodeState,
@@ -176,17 +174,6 @@ function testIndexImage() {
   assert.deepEqual([...new Set(twoT.cells)].sort(), [0, 1])
 }
 
-function testYarnMatches() {
-  const imageColors = [null, hexToOklab('#ffffff'), hexToOklab('#c08040'), null]
-  const m = yarnMatches(imageColors, ['#111111', '#ffffff', '#ff0000', '#00ff00'], 3)
-  assert.equal(m.length, 3, 'only the used slots')
-  assert.deepEqual(m[0], { slot: 0, exact: null, yarn: '#111111', distance: 0 })
-  assert.equal(m[1].exact, '#ffffff')
-  assert.ok(m[1].distance < 1e-6)
-  assert.equal(m[2].exact, '#c08040')
-  assert.ok(m[2].distance > 0.1, 'brown is far from red')
-}
-
 function testReduceColors() {
   const threads = ['#ffffff', '#000000', '#eeeeee', '#222222']
   const cells = Uint8Array.from([0, 1, 2, 3])
@@ -294,7 +281,6 @@ for (const t of [
   testResample,
   testIndexImage,
   testReduceColors,
-  testYarnMatches,
   testPickThread,
   testDrawingTools,
   testCropCells,

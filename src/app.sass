@@ -550,61 +550,13 @@ $rail-width: 64px
       margin-bottom: 16px
       padding-bottom: 8px
       border-bottom: 1px solid #333
-  // a picture that already is a pattern: only the knitted preview, its note and yarns
+  // a picture that already is a pattern: only the knitted preview and its note
   .dialog.import.indexed
-    #imageControls, #stitchControls, #matchAddAllBtn, #matchRows
+    #imageControls, #stitchControls
       display: none
   .indexedNote
     p
       margin: 0 0 12px
-    .yarnsFrom
-      display: flex
-      align-items: center
-      gap: 12px
-      margin-top: 16px
-      .choices
-        display: flex
-        gap: 4px
-        button
-          height: 28px
-          white-space: nowrap
-    // one row per slot, in columns: slot, the picture's color, or, the nearest catalog yarn, note
-    ul.yarnTable
-      display: grid
-      grid-template-columns: auto auto auto auto 1fr
-      align-items: center
-      column-gap: 12px
-      row-gap: 4px
-      margin: 12px 0
-      font-size: 15px
-      li
-        display: contents
-      .slot, .arrow, .note
-        opacity: 0.5
-      .note
-        white-space: nowrap
-      // the chosen yarn lit, the other dimmed; no borders
-      button.yarnChoice
-        display: flex
-        align-items: center
-        gap: 8px
-        height: 30px
-        padding: 0 6px
-        border: none
-        background: none
-        opacity: 0.35
-        &.selected
-          opacity: 1
-          background: none
-          color: #fafafa
-        &:hover:not(.selected)
-          opacity: 0.7
-          background: none
-        code
-          font: inherit
-        .swatch
-          width: 20px
-          height: 20px
     .hint
       margin: 12px 0
   // numbered steps, the one to do now bright, the rest dimmed
@@ -905,11 +857,6 @@ $rail-width: 64px
           color: #fafafa
           border: 1px solid #555
           font: inherit
-      .addAllSlot
-        margin-left: auto
-        button
-          height: 28px
-          white-space: nowrap
       .choices
         display: flex
         gap: 4px
@@ -939,32 +886,6 @@ $rail-width: 64px
           text-align: right
           font-size: 14px
           opacity: 0.7
-  // image colors next to the yarns picked for them
-  .matches
-    margin-top: 8px
-    border-top: 1px solid #333
-    li
-      display: flex
-      align-items: center
-      gap: 8px
-      height: 38px
-      button
-        height: 30px
-      font-size: 15px
-      & + li
-        border-top: 1px solid #333
-      .slot
-        width: 16px
-        opacity: 0.7
-      code
-        width: 64px
-        font: inherit
-      .arrow
-        opacity: 0.5
-      .note
-        flex: 1
-        opacity: 0.7
-        white-space: nowrap
   .actions
     display: flex
     justify-content: flex-end
@@ -1634,6 +1555,16 @@ $rail-width: 64px
         display: flex
         align-items: center
         gap: 8px
+      small
+        opacity: 0.5
+        font-size: 13px
+      button
+        height: 24px
+        padding: 0 10px
+        font-size: 13px
+      > button
+        align-self: flex-start
+        margin-top: 6px
     .dot
       width: 14px
       height: 14px
@@ -1915,10 +1846,12 @@ input.nameField
         a
           color: inherit
 
-// the Game Boy's palette: a button with its 4 colors, a menu of palettes under it
-.modal .dialog.play
-  .viewBar .anchor
-    position: relative
+.modal .dialog.play .viewBar .anchor
+  position: relative
+
+// the palette picker: a button with the palette's colors, a menu of palettes in groups under it
+.palettePick
+  position: relative
   .dots
     display: inline-flex
     gap: 2px
@@ -1926,7 +1859,7 @@ input.nameField
       width: 12px
       height: 12px
       border: 1px solid #555
-  #playPaletteBtn
+  > button
     display: flex
     align-items: center
     gap: 8px
@@ -1937,25 +1870,34 @@ input.nameField
     top: calc(100% + 8px)
     right: 0
     z-index: 10
-    min-width: 100%
-    margin: 0
-    padding: 0
-    list-style: none
+    min-width: max(100%, 230px)
+    max-height: calc(100vh - 80px)
+    overflow-y: auto
     background: #111
     border: 1px solid #fafafa
     &[hidden]
       display: none
+    h3
+      margin: 0
+      padding: 12px 12px 6px
+      font-size: 13px
+      font-weight: normal
+      opacity: 0.6
+    ul
+      margin: 0
+      padding: 0 0 6px
+      list-style: none
+      & + h3
+        border-top: 1px solid #333
     li
       display: flex
       align-items: center
       gap: 12px
-      height: 40px
+      height: 32px
       padding: 0 16px 0 12px
       white-space: nowrap
       font-size: 15px
       cursor: pointer
-      & + li
-        border-top: 1px solid #333
       &:hover
         background: #333
       &.selected
@@ -2300,7 +2242,7 @@ input.nameField
 .modal .dialog.import .pictureStart
   display: none
 .modal .dialog.import.empty
-  .importBody, #previewModes, #pictureSource, #cameraBar, #importDoneBtn
+  .importBody, #previewModes, #pictureSource, #cameraBar, #importPalette, #importDoneBtn
     display: none
   .pictureStart
     flex: 1

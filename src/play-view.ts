@@ -6,8 +6,9 @@
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
-import { PALETTES, paletteById } from './gb-palettes.ts'
 import { deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover } from './gb-roms.ts'
+import { mountPaletteMenu } from './palette-menu.ts'
+import { byLightness, catalogSets, findPalette, namedPalettes, type Palette, type PaletteGroup } from './palettes.ts'
 import { hexToOklch } from './color.ts'
 import { type Crop, losslessWidth, rowsFor, rowsPixelForPixel, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
@@ -20,6 +21,8 @@ export interface PlayViewHost {
   library: Library
   /** The yarns and stitch ratio of the pattern on the canvas: the game is knitted with them. */
   yarns(): { threads: string[]; aspect: number }
+  /** The yarns you have: sets of them are palettes. */
+  catalog(): string[]
   closed(): void
 }
 
@@ -28,6 +31,8 @@ const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
 const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
+/** The canvas pattern's yarns, as a palette. */
+const YOUR_YARNS = 'yarns'
 const PALETTE_KEY = 'pixinit.play.palette'
 const RES_KEY = 'pixinit.play.res'
 const SOUND_KEY = 'pixinit.play.sound'
@@ -80,8 +85,6 @@ export function createPlayView(host: PlayViewHost) {
   const canvas = modal.querySelector<HTMLCanvasElement>('#playCanvas')!
   const picker = modal.querySelector<HTMLElement>('#playPicker')!
   const gamesEl = modal.querySelector<HTMLElement>('#playGames')!
-  const paletteBtn = modal.querySelector<HTMLButtonElement>('#playPaletteBtn')!
-  const paletteMenu = modal.querySelector<HTMLElement>('#playPaletteMenu')!
   const keysBtn = modal.querySelector<HTMLButtonElement>('#playKeysBtn')!
   const keysPane = modal.querySelector<HTMLElement>('#playKeys')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
@@ -133,15 +136,24 @@ export function createPlayView(host: PlayViewHost) {
   let aspect = 1.5
   let slotOf = [0, 1, 2, 3]
 
-  let palette = paletteById(localStorage.getItem(PALETTE_KEY))
+  /** What the 4 shades can be knitted in: the canvas pattern's yarns, sets of your catalog's, the named palettes. */
+  const palettes = (): PaletteGroup[] => {
+    const yours = byLightness(host.yarns().threads.slice(0, SLOTS))
+    return [
+      { title: 'Your pattern', items: [{ id: YOUR_YARNS, name: 'Your yarns', colors: yours }] },
+      { title: 'Your catalog', items: catalogSets(host.catalog(), SLOTS) },
+      { title: 'Palettes', items: namedPalettes(SLOTS) },
+    ].filter((g) => g.items.length)
+  }
+  /** The palette under the pointer in the menu, instead of the one kept. */
+  let previewed: Palette | null = null
   let res: Res = RESES.find((r) => r === localStorage.getItem(RES_KEY)) ?? 'every'
   let sound = localStorage.getItem(SOUND_KEY) !== 'off'
 
-  /** The shades' yarns: the palette's, or the canvas pattern's (the lightest for the lightest). */
+  /** The shades' yarns: the palette's (your yarns: the canvas pattern's), the lightest for the lightest. */
   const readYarns = () => {
-    const y = host.yarns()
-    threads = [...(palette.colors ?? y.threads)]
-    aspect = y.aspect
+    threads = [...(previewed ?? findPalette(palettes(), localStorage.getItem(PALETTE_KEY))).colors]
+    aspect = host.yarns().aspect
     slotOf = threads
       .slice(0, SLOTS)
       .map((t, slot) => ({ slot, L: hexToOklch(t).L }))
@@ -149,29 +161,9 @@ export function createPlayView(host: PlayViewHost) {
       .map((s) => s.slot)
   }
 
-  const dots = (colors: string[]) => colors.map((c) => `<i class="dot" style="background:${c}"></i>`).join('')
-
-  const showPalette = () => {
-    paletteBtn.innerHTML = `<span class="dots">${dots(threads.slice(0, SLOTS))}</span> ${esc(palette.name)} <i class="las la-angle-down"></i>`
-    paletteMenu.innerHTML = PALETTES.map(
-      (p) =>
-        `<li role="menuitem" data-id="${p.id}"${p.id === palette.id ? ' class="selected"' : ''}><span class="dots">${dots(
-          p.colors ?? host.yarns().threads.slice(0, SLOTS),
-        )}</span>${esc(p.name)}</li>`,
-    ).join('')
-  }
-
-  const togglePaletteMenu = (open = paletteMenu.hidden) => {
-    paletteMenu.hidden = !open
-    paletteBtn.classList.toggle('open', open)
-    if (open) toggleKeys(false)
-    else endPreview()
-  }
-
   const toggleKeys = (open = keysPane.hidden) => {
     keysPane.hidden = !open
     keysBtn.classList.toggle('open', open)
-    if (open) togglePaletteMenu(false)
   }
   keysBtn.addEventListener('click', (e) => {
     e.stopPropagation()
@@ -180,41 +172,28 @@ export function createPlayView(host: PlayViewHost) {
   keysPane.addEventListener('click', (e) => e.stopPropagation())
   document.addEventListener('click', () => toggleKeys(false))
 
-  /** The game and the covers in a palette (the button and the menu say the one kept). */
-  const applyPalette = (id: string) => {
-    palette = paletteById(id)
+  /** The game and the covers in the palette kept, or one only looked at. */
+  const showPalette = (p: Palette | null) => {
+    previewed = p
     readYarns()
     if (!picker.hidden) repaintCovers()
     draw()
   }
 
-  const setPalette = (id: string) => {
-    applyPalette(id)
-    localStorage.setItem(PALETTE_KEY, palette.id)
-    showPalette()
-  }
-
-  // a palette under the pointer is shown a while: off the menu, or the menu closed, the one kept
-  const endPreview = () => {
-    const kept = paletteById(localStorage.getItem(PALETTE_KEY))
-    if (palette.id !== kept.id) applyPalette(kept.id)
-  }
-  paletteMenu.addEventListener('mouseover', (e) => {
-    const id = (e.target as HTMLElement).closest<HTMLElement>('li')?.dataset.id
-    if (id && id !== palette.id) applyPalette(id)
-  })
-  paletteMenu.addEventListener('mouseleave', endPreview)
-
-  paletteBtn.addEventListener('click', (e) => {
-    e.stopPropagation()
-    togglePaletteMenu()
-  })
-  paletteMenu.addEventListener('click', (e) => {
-    const li = (e.target as HTMLElement).closest<HTMLElement>('li')
-    if (li) setPalette(li.dataset.id!)
-    togglePaletteMenu(false)
-  })
-  document.addEventListener('click', () => togglePaletteMenu(false))
+  const paletteMenu = mountPaletteMenu(
+    modal.querySelector<HTMLElement>('#playPalette')!,
+    'What the 4 shades are knitted in (a captured frame keeps them as its yarns)',
+    {
+      groups: palettes,
+      kept: () => localStorage.getItem(PALETTE_KEY),
+      opening: () => toggleKeys(false),
+      preview: showPalette,
+      keep: (p) => {
+        localStorage.setItem(PALETTE_KEY, p.id)
+        showPalette(null)
+      },
+    },
+  )
 
   /** `c` of a frame as `w` x `h` stitches, as an image in the yarns. */
   const imageOf = (shades: Uint8Array, c: Crop, w: number, h: number) => {
@@ -863,10 +842,9 @@ export function createPlayView(host: PlayViewHost) {
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
-    // Escape closes the menus, then goes back a level (app.ts)
-    if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden)) {
+    // Escape closes the controls, then goes back a level (app.ts)
+    if (e.key === 'Escape' && !keysPane.hidden) {
       e.stopPropagation()
-      togglePaletteMenu(false)
       toggleKeys(false)
       return
     }
@@ -971,7 +949,7 @@ export function createPlayView(host: PlayViewHost) {
   const open = () => {
     modal.hidden = false
     readYarns()
-    showPalette()
+    paletteMenu.refresh()
     showCrop()
     showGames()
     lastTime = 0
@@ -993,7 +971,7 @@ export function createPlayView(host: PlayViewHost) {
     if (modal.hidden) return
     quit()
     if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
-    togglePaletteMenu(false)
+    paletteMenu.close()
     toggleKeys(false)
     cancelAnimationFrame(raf)
     modal.hidden = true
@@ -1004,7 +982,7 @@ export function createPlayView(host: PlayViewHost) {
   const yarnsChanged = () => {
     if (modal.hidden) return
     readYarns()
-    showPalette()
+    paletteMenu.refresh()
     if (!picker.hidden) renderPicker()
     draw()
   }

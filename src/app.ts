@@ -120,12 +120,6 @@ const setCatalog = (next: string[]) => {
   localStorage.setItem('yarns', JSON.stringify(catalog))
 }
 
-const addYarn = (color: string) => {
-  const c = normalizeColor(color)
-  if (!c || catalog.includes(c)) return
-  setCatalog([...catalog, c])
-}
-
 // ui state
 let mouseDown = false
 /** Threads shown while choosing a color in the picker; null when not previewing. */
@@ -1124,6 +1118,8 @@ const libraryView = createLibraryView({
   current: () => current,
   show: (id) => showFromLibrary(id),
   edit: (id) => openFromLibrary(id),
+  catalog: () => catalog,
+  addYarns: (yarns) => setCatalog([...catalog, ...yarns]),
   // the pattern on the canvas was deleted: the canvas stays, as a new one (kept again if drawn on)
   deleted: (id) => {
     if (id === current) setCurrent(null)
@@ -1135,6 +1131,7 @@ const libraryView = createLibraryView({
 const playView = createPlayView({
   library,
   yarns: () => ({ threads, aspect }),
+  catalog: () => catalog,
   closed: () => viewClosed('play'),
 })
 
@@ -1390,7 +1387,6 @@ const importDialog = createImportDialog({
   },
   showPattern: () => showPattern(),
   setColors: (n) => setColors(n),
-  addYarn: (c) => addYarn(c),
   closeThreadPicker: () => closeThreadPicker(),
   showError: (m) => showError(m),
   drawPattern: (context, t) => drawPattern(context, t),
@@ -1480,13 +1476,12 @@ const viewClosed = (id: ViewId) => {
 
 /**
  * Import: the canvas leaves its pattern (kept as it was) and becomes a new one in the library,
- * named after the picture; yarns taken from the picture join the catalog.
+ * named after the picture, in the yarns it was shown in.
  */
 const finishImport = () => {
   // imported: home, on it
   returnTo = HOME
   setCurrent(null)
-  if (importedImage?.settings.yarns === 'picture' || importDialog.indexed) threads.slice(0, colors).forEach(addYarn)
   paletteIndex = Math.min(paletteIndex, colors - 1)
   updateColorsUI()
   // the picture is let go: the stitches are the pattern now (Import picks a new one)
