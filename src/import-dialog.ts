@@ -219,6 +219,69 @@ export function createImportDialog(app: ImportHost) {
     }, INTRO_HOLD_MS)
   }
 
+  // ---- the preview switched: one view turns into the other ----
+
+  const MORPH_MS = 700
+  /** The picture's and the stitches' animations, from the stitches to the picture (or played back). */
+  let morph: Animation[] = []
+  /** The picture as last painted: its size, and the part of it that becomes the pattern. */
+  let frame = { W: 1, H: 1, box: { x: 0, y: 0, w: 1, h: 1 } }
+
+  const endMorph = () => {
+    const ended = morph
+    morph = []
+    for (const a of ended) a.cancel()
+    if (ended.length) showMode()
+  }
+
+  /**
+   * The mode was switched (and its view painted): the stitches shrink into their place in the
+   * picture as they fade, and what they leave out opens around them; or all that backwards.
+   * Switched again on the way, it turns around where it is.
+   */
+  const morphPreview = () => {
+    if (morph.length) {
+      for (const a of morph) a.reverse()
+      return
+    }
+    if (indexed || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    paintKnitPreview()
+    const { W, H, box } = frame
+    const size = (c: HTMLCanvasElement) => ({
+      w: Number.parseFloat(c.style.width),
+      h: Number.parseFloat(c.style.height),
+    })
+    const picture = size(stepPreview)
+    // the pattern's part, on the picture as shown: its middle (from the picture's) and its scale
+    const x = ((box.x + box.w / 2) / W - 0.5) * picture.w
+    const y = ((box.y + box.h / 2) / H - 0.5) * picture.h
+    const scale = size(importPreview).w / ((box.w / W) * picture.w)
+    const inset = [box.y / H, 1 - (box.x + box.w) / W, 1 - (box.y + box.h) / H, box.x / W]
+    const timing: KeyframeAnimationOptions = { duration: MORPH_MS, easing: 'ease-in-out', fill: 'both' }
+    morph = [
+      stepPreview.animate(
+        [
+          {
+            transform: `translate(${-x * scale}px, ${-y * scale}px) scale(${scale})`,
+            clipPath: `inset(${inset.map((v) => `${v * 100}%`).join(' ')})`,
+          },
+          { transform: 'translate(0px, 0px) scale(1)', clipPath: 'inset(0% 0% 0% 0%)' },
+        ],
+        timing,
+      ),
+      importPreview.animate(
+        [
+          { transform: 'translate(0px, 0px) scale(1)', opacity: 1 },
+          { transform: `translate(${x}px, ${y}px) scale(${1 / scale})`, opacity: 0 },
+        ],
+        timing,
+      ),
+    ]
+    if (mode === 'knit') for (const a of morph) a.reverse()
+    morph[0].onfinish = endMorph
+    showMode()
+  }
+
   /** P held: the picture, whatever the mode, until it's let go. */
   let peeking = false
 
@@ -229,8 +292,11 @@ export function createImportDialog(app: ImportHost) {
       b.classList.toggle('selected', b.dataset.mode === (picture ? 'picture' : 'knit'))
     previewModes.querySelector<HTMLElement>('.toggle')!.dataset.on = picture ? 'picture' : 'knit'
     previewModes.hidden = indexed
-    stepPreview.hidden = !picture
-    importPreview.hidden = picture
+    // turning one into the other: both, one over the other
+    const both = morph.length > 0
+    importPreview.parentElement!.classList.toggle('morphing', both)
+    stepPreview.hidden = !picture && !both
+    importPreview.hidden = picture && !both
   }
 
   /** The preview (the picture, or the stitches knitted) and the yarn rows. */
@@ -247,6 +313,7 @@ export function createImportDialog(app: ImportHost) {
     }
     endIntro()
     const { rgba, W, H, box } = pipelineImage(held, app)
+    frame = { W, H, box: held.pixelated ? { x: 0, y: 0, w: W, h: H } : box }
     if (held.pixelated) paintPreview(stepPreview, rgba, W, H)
     else {
       // the picture as it is, with what the pattern's shape leaves out dimmed
@@ -499,6 +566,7 @@ export function createImportDialog(app: ImportHost) {
   let indexed = false
   let onProcess: (() => void) | null = null
   const setIndexed = (on: boolean) => {
+    endMorph()
     indexed = on
     dialogBox.classList.toggle('indexed', on)
     $('indexedNote').hidden = !on
@@ -614,6 +682,7 @@ export function createImportDialog(app: ImportHost) {
 
   const closeImportDialog = () => {
     endIntro()
+    endMorph()
     if (importModal.hidden) return
     importModal.hidden = true
     app.closed()
@@ -738,10 +807,13 @@ export function createImportDialog(app: ImportHost) {
     const side = (e.target as HTMLElement).closest<HTMLElement>('[data-mode]')?.dataset.mode as typeof mode | undefined
     mode = side && side !== mode ? side : mode === 'knit' ? 'picture' : 'knit'
     renderImportPreview()
+    morphPreview()
   })
   // hold P to peek at the picture (not while typing in a number)
   const setPeek = (on: boolean) => {
     if (on === peeking || indexed || importModal.hidden) return
+    // a peek is instant, to compare
+    endMorph()
     peeking = on
     renderImportPreview()
   }
@@ -761,6 +833,7 @@ export function createImportDialog(app: ImportHost) {
   })
   // the preview fills its area: again when the window changes
   new ResizeObserver(() => {
+    endMorph()
     if (!importModal.hidden) (indexed ? paintKnitPreview : renderImportPreview)()
   }).observe(importPreview.parentElement!)
   setupStepDrag()

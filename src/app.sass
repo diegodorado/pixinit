@@ -2327,6 +2327,14 @@ input.nameField
         font-size: 15px
         opacity: 0.75
 
+// the preview turning from the picture into the stitches, or back: the stitches over the picture
+.modal .dialog.import .preview.morphing
+  overflow: hidden
+  #stepPreview, #importPreview
+    position: absolute
+    inset: 0
+    margin: auto
+
 // a new picture over its stitches, fading into them
 .modal .dialog.import .originalPreview
   position: absolute
