@@ -1,5 +1,5 @@
 // The knitted look: one stitch, its parts set by uniforms (knit-render.ts has the presets that
-// bring back the earlier shaders exactly: Classic, the first one; Wool; Round).
+// bring back the earlier shaders' looks: Classic, the first one; Wool; Round).
 #ifdef GL_ES
 // zoomed in, pixel positions run into the thousands: mediump isn't enough where highp exists
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -39,9 +39,14 @@ uniform float u_brightness;
 const mat2 m = mat2( 0.80,  0.60, -0.60,  0.80 );
 const float PI = 3.1415926535;
 
-float hash( float n )
+// a random number for a place (whole x and y) and a kind (z). Without sin(): GPUs round it, each its
+// own way, and what should be random came back again and again, in diagonal lines over the fabric
+// (after Dave Hoskins' "Hash without Sine", MIT)
+float hash( vec3 p )
 {
-    return fract(sin(n)*43758.5453);
+    p = fract(p*0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y)*p.z);
 }
 
 float noise( in vec2 x )
@@ -51,10 +56,8 @@ float noise( in vec2 x )
 
     f = f*f*(3.0-2.0*f);
 
-    float n = p.x + p.y*57.0;
-
-    return mix(mix( hash(n+  0.0), hash(n+  1.0),f.x),
-               mix( hash(n+ 57.0), hash(n+ 58.0),f.x),f.y);
+    return mix(mix( hash(vec3(p, 0.0)), hash(vec3(p + vec2(1.0, 0.0), 0.0)),f.x),
+               mix( hash(vec3(p + vec2(0.0, 1.0), 0.0)), hash(vec3(p + vec2(1.0, 1.0), 0.0)),f.x),f.y);
 }
 
 float fbm( vec2 p )
@@ -138,7 +141,7 @@ void main() {
   // wool fibers, along each leg. Per stitch (u_fibers 1): in the stitch's own coordinates, from
   // a seed of the stitch and its color, so they change only when its color does. Across the
   // fabric (0): one noise for the whole pattern, as the first shader had
-  float seed = hash(dot(floor(st), vec2(1.0, 157.0)) + dot(pixel.rgb, vec3(31.0, 73.0, 117.0)));
+  float seed = hash(vec3(floor(st), dot(pixel.rgb, vec3(31.0, 73.0, 117.0))));
   vec2 offset = vec2(seed, fract(seed * 13.7)) * 50.0;
   float a = step(0.5,_st.x)* PI * 0.5;
   vec2 fiberDir = rotate(vec2(0.5, 10.0),a);

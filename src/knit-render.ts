@@ -71,7 +71,7 @@ export const PARAM_INFO: Record<
   brightness: { label: 'Brightness', min: 0.5, max: 1.6, step: 0.01, hint: 'Lighter or darker overall' },
 }
 
-/** The earlier shaders, exactly. */
+/** The earlier shaders' looks. */
 export const PRESETS = {
   classic: {
     label: 'Classic',
