@@ -1,7 +1,7 @@
 // The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
 // lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
-// is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last 3 seconds are kept:
-// pause, step back through them, crop on sliders (the part kept, shown as large as it goes; playing
+// is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last distinct frames are
+// kept (a still screen is one): pause, step back through them, crop on sliders (the part kept, shown as large as it goes; playing
 // shows it all), and add the frame to the library at the resolution shown.
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
@@ -23,7 +23,7 @@ export interface PlayViewHost {
   closed(): void
 }
 
-/** Frames kept for stepping back: 3 seconds. */
+/** Distinct frames kept for stepping back: 3 seconds when every one moves, longer when some don't. */
 const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
@@ -80,7 +80,6 @@ export function createPlayView(host: PlayViewHost) {
   const canvas = modal.querySelector<HTMLCanvasElement>('#playCanvas')!
   const picker = modal.querySelector<HTMLElement>('#playPicker')!
   const gamesEl = modal.querySelector<HTMLElement>('#playGames')!
-  const gamesBtn = modal.querySelector<HTMLButtonElement>('#playGamesBtn')!
   const paletteBtn = modal.querySelector<HTMLButtonElement>('#playPaletteBtn')!
   const paletteMenu = modal.querySelector<HTMLElement>('#playPaletteMenu')!
   const keysBtn = modal.querySelector<HTMLButtonElement>('#playKeysBtn')!
@@ -110,8 +109,6 @@ export function createPlayView(host: PlayViewHost) {
   let audio: AudioContext | null = null
   let gb: GameBoy | null = null
   let title = ''
-  /** The bundled game playing (null: none, or a file of your own). */
-  let game: BundledGame | null = null
   let paused = false
   let raf = 0
   let lastTime = 0
@@ -126,7 +123,7 @@ export function createPlayView(host: PlayViewHost) {
   /** The game of your own playing (kept in the browser), if one is. */
   let own: SavedRom | null = null
 
-  /** The last frames, oldest first (buffers reused once there are HISTORY of them). */
+  /** The last frames, each unlike the one before, oldest first (buffers reused once there are HISTORY of them). */
   const frames: Uint8Array[] = []
   /** The frame shown while paused, an index in `frames`. */
   let at = 0
@@ -484,7 +481,10 @@ export function createPlayView(host: PlayViewHost) {
     if (paused && picker.hidden && gb) wholeCrop()
   })
 
+  /** A frame of the game: kept, unless the screen is as it was. */
   const keepFrame = (shades: Uint8Array) => {
+    const last = frames[frames.length - 1]
+    if (last?.every((s, i) => s === shades[i])) return
     const buf = frames.length < HISTORY ? new Uint8Array(shades.length) : frames.shift()!
     buf.set(shades)
     frames.push(buf)
@@ -494,10 +494,9 @@ export function createPlayView(host: PlayViewHost) {
   // ---- the bar and the scrubber ----
 
   const showState = () => {
-    // over the games, the bar has only what matters there: the palette (the covers are in it), the
-    // way back to the game (when there is one) and Done
+    // over the games, the bar has only what matters there: the palette (the covers are in it)
     const game = !!gb && picker.hidden
-    gamesBtn.hidden = !gb
+    closeBtn.title = game ? 'Back to the games (Esc)' : 'Back (Esc)'
     // the stitch: only knitted (not over the games, not showing the pixels as they are)
     stitchEl.hidden = !game || res === 'pixels'
     for (const el of [titleEl, resEl, soundBtn, keysBtn.parentElement!, fullBtn, pauseBtn]) el.hidden = !game
@@ -509,7 +508,6 @@ export function createPlayView(host: PlayViewHost) {
     }).join('')
     soundBtn.innerHTML = sound ? '<i class="las la-volume-up"></i>' : '<i class="las la-volume-mute"></i>'
     soundBtn.classList.toggle('off', !sound)
-    gamesBtn.classList.toggle('selected', !picker.hidden)
     pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Capture'
     pauseBtn.title = paused
       ? 'Play on (Space)'
@@ -526,8 +524,7 @@ export function createPlayView(host: PlayViewHost) {
       scrubRange.max = String(frames.length - 1)
       scrubRange.value = String(at)
       scrubRange.style.setProperty('--p', `${frames.length > 1 ? (at / (frames.length - 1)) * 100 : 100}%`)
-      const back = frames.length - 1 - at
-      scrubTime.textContent = back ? `−${(back / FPS).toFixed(2)} s · frame −${back}` : 'now'
+      scrubTime.textContent = `frame ${at + 1} of ${frames.length}`
     }
   }
 
@@ -539,8 +536,7 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   const setPaused = (p: boolean) => {
-    // the picker over the game: it stays paused
-    if (!gb || p === paused || (!p && !picker.hidden)) return
+    if (!gb || p === paused) return
     paused = p
     if (paused) {
       at = frames.length - 1
@@ -618,7 +614,7 @@ export function createPlayView(host: PlayViewHost) {
         </button>
       </div>`
     gamesEl.innerHTML += GAMES.map(
-      (g) => `<div class="game bundled${g.id === game?.id ? ' on' : ''}">
+      (g) => `<div class="game bundled">
         <button class="play" data-id="${esc(g.id)}" title="Play ${esc(g.title)}">
           <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
           <b>${esc(g.title)}</b>
@@ -668,7 +664,7 @@ export function createPlayView(host: PlayViewHost) {
       'afterend',
       roms
         .map(
-          (r) => `<div class="game yours${r.id === own?.id ? ' on' : ''}" data-rom="${r.id}">
+          (r) => `<div class="game yours" data-rom="${r.id}">
         <button class="play" data-saved="${r.id}" title="Play ${esc(r.title)}">
           <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
           <b>${esc(r.title)}</b>
@@ -693,16 +689,38 @@ export function createPlayView(host: PlayViewHost) {
     if (own && frame) setCover(own.id, frame.slice()).catch(() => {})
   }
 
-  const showPicker = (on: boolean) => {
-    // over the games: paused; back on the game, paused where it was
-    picker.hidden = !on
-    if (on) {
-      setPaused(true)
-      keepCover()
-      renderPicker()
-    }
+  /** The game ends (nothing of it is kept but your own game's cover); one still loading won't start. */
+  const quit = () => {
+    loads++
+    keepCover()
+    gb?.destroy()
+    gb = null
+    own = null
+    title = ''
+    paused = false
+    frames.length = 0
+    pressed.clear()
+    releaseAll()
+    audio?.suspend()
+  }
+
+  /** The games: the one playing ends. */
+  const showGames = () => {
+    quit()
+    picker.hidden = false
+    renderPicker()
     showState()
-    draw()
+  }
+
+  // the game is a level under the games, with a step of its own in the browser's history (the same
+  // address, marked in its state): the browser's Back leaves it for the games, too
+  const inGameStep = () => history.state?.playGame === true
+  const enterGame = () => {
+    if (!inGameStep()) history.pushState({ playGame: true }, '')
+  }
+  const leaveGame = () => {
+    showGames()
+    if (inGameStep()) history.back()
   }
 
   gamesEl.addEventListener('click', (e) => {
@@ -710,7 +728,6 @@ export function createPlayView(host: PlayViewHost) {
     const forget = (e.target as HTMLElement).closest<HTMLElement>('[data-forget]')?.dataset.forget
     if (forget) {
       deleteRom(forget).then(renderYours, () => {})
-      if (own?.id === forget) own = null
       return
     }
     if (b?.dataset.own !== undefined) return romFile.click()
@@ -720,11 +737,6 @@ export function createPlayView(host: PlayViewHost) {
     }
     const g = b && GAMES.find((x) => x.id === b.dataset.id)
     if (g) load(g)
-  })
-  gamesBtn.addEventListener('click', () => {
-    if (picker.hidden) showPicker(true)
-    // back to the game, paused where it was
-    else if (gb) showPicker(false)
   })
 
   // ---- the game ----
@@ -756,7 +768,6 @@ export function createPlayView(host: PlayViewHost) {
       frames.length = 0
       gb = GameBoy.start(rom, audio, keepFrame)
       gb.muted = !sound
-      game = from instanceof File || 'data' in from ? null : from
       title = from instanceof File ? romTitle(new Uint8Array(rom)) || from.name.replace(/\.[^.]*$/, '') : from.title
       own = 'data' in from ? from : null
       // a file of your own started: kept, to play again from the list (a game kept once)
@@ -770,6 +781,7 @@ export function createPlayView(host: PlayViewHost) {
         )
       } else if (own) saveRom(own.data, own.title).catch(() => {})
       picker.hidden = true
+      enterGame()
       frames.length = 0
       crop = { ...WHOLE }
       fine = { ...WHOLE }
@@ -781,12 +793,7 @@ export function createPlayView(host: PlayViewHost) {
       note('')
     } catch (e) {
       // not a game: the one that was playing has ended too
-      if (!gb) {
-        game = null
-        own = null
-        title = ''
-        frames.length = 0
-      }
+      if (!gb) leaveGame()
       note(e instanceof Error ? e.message : String(e))
     }
     showState()
@@ -856,17 +863,19 @@ export function createPlayView(host: PlayViewHost) {
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
-    // Escape closes the menus, then the view
+    // Escape closes the menus, then goes back a level (app.ts)
     if (e.key === 'Escape' && (!paletteMenu.hidden || !keysPane.hidden)) {
       e.stopPropagation()
       togglePaletteMenu(false)
       toggleKeys(false)
       return
     }
+    // over the games, the keys are the page's (Enter and Space press a card)
+    if (!picker.hidden) return
     // the crop's sliders and numbers keep their keys
     if ((e.target as HTMLElement).closest('#playCapture input')) return
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
-    if (paused && picker.hidden && e.key === 'Enter') {
+    if (paused && e.key === 'Enter') {
       e.preventDefault()
       save()
       return
@@ -938,7 +947,7 @@ export function createPlayView(host: PlayViewHost) {
     load(file)
   })
   pauseBtn.addEventListener('click', () => setPaused(!paused))
-  closeBtn.addEventListener('click', () => close())
+  closeBtn.addEventListener('click', () => back())
   addBtn.addEventListener('click', save)
   // full screen: the game alone while it plays; paused, the bar and the timeline are back
   const toggleFull = () => {
@@ -958,23 +967,31 @@ export function createPlayView(host: PlayViewHost) {
   const resized = new ResizeObserver(draw)
   resized.observe(stage)
 
-  /** Open: a game left here waits, paused. */
+  /** Open: always on the games. */
   const open = () => {
     modal.hidden = false
     readYarns()
     showPalette()
     showCrop()
-    if (!gb) showPicker(true)
-    showState()
-    draw()
+    showGames()
     lastTime = 0
     raf = requestAnimationFrame(loop)
   }
 
+  /** One level back: from the game to the games, from the games out of the view. */
+  const back = () => {
+    if (picker.hidden) leaveGame()
+    else close()
+  }
+
+  /** The browser went Back from the game: the games (Forward to it finds it ended: them, still). */
+  const historyMoved = () => {
+    if (!modal.hidden && picker.hidden && !inGameStep()) showGames()
+  }
+
   const close = () => {
     if (modal.hidden) return
-    setPaused(true)
-    keepCover()
+    quit()
     if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
     togglePaletteMenu(false)
     toggleKeys(false)
@@ -995,6 +1012,8 @@ export function createPlayView(host: PlayViewHost) {
   return {
     open,
     close,
+    back,
+    historyMoved,
     yarnsChanged,
     get isOpen() {
       return !modal.hidden

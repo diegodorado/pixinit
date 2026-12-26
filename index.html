@@ -308,9 +308,8 @@
     <div id="playModal" class="modal view" hidden>
       <div class="dialog play" role="dialog" aria-label="Play">
         <header class="viewBar">
-          <button id="playCloseBtn" class="back" title="Back to the pattern (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
+          <button id="playCloseBtn" class="back" title="Back (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2>Play</h2>
-          <button id="playGamesBtn" title="The games that come with pixinit"><i class="las la-th"></i> Games</button>
           <input id="playRomFile" type="file" accept=".gb,.gbc" hidden />
           <span id="playTitle" class="playTitle"></span>
           <span id="playNote" class="playNote" role="status"></span>
@@ -324,6 +323,8 @@
           </div>
           <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
           <div id="playStitch"></div>
+          <!-- pausing is capturing: the timeline, the crop, the width, into the library -->
+          <button id="playPauseBtn"></button>
           <button id="playSoundBtn" class="icon" title="Sound on and off (M)"></button>
           <!-- the controls, under their button -->
           <div class="anchor">
@@ -345,14 +346,12 @@
                 <dt>Enter</dt><dd>Paused: add to the library</dd>
                 <dt>M</dt><dd>Sound on and off</dd>
                 <dt>F</dt><dd>Full screen</dd>
-                <dt>Esc</dt><dd>Leave the view</dd>
+                <dt>Esc</dt><dd>Quit, back to the games</dd>
               </dl>
               <p class="note">A gamepad works too: its buttons as a Game Boy's, its top button pauses.</p>
             </div>
           </div>
           <button id="playFullBtn" class="icon"></button>
-          <!-- pausing is capturing: the timeline, the crop, the width, into the library -->
-          <button id="playPauseBtn"></button>
         </header>
         <div class="playBody">
           <div class="playStage">
@@ -360,7 +359,7 @@
             <canvas id="playPixels" class="pixels" width="160" height="144" hidden></canvas>
             <!-- the games that come with pixinit (src/gb-games.ts), each with its credits and license -->
             <div id="playPicker" class="playPicker" hidden>
-              <p class="lead">Pick a game to play it knitted, in your yarns or a palette (above). Crop to the part you want, pause, step back through the last 3 seconds, and add the frame to the library as a pattern. Games you open yourself are kept here, in this browser.</p>
+              <p class="lead">Pick a game to play it knitted, in your yarns or a palette (above). Crop to the part you want, pause, step back through the last frames, and add the frame to the library as a pattern. Games you open yourself are kept here, in this browser.</p>
               <div id="playGames" class="games"></div>
               <p class="about">These are homebrew games, made by their authors and shared under their own licenses: each one links its license and its source. The ROMs come from <a href="https://hh.gbdev.io" target="_blank" rel="noopener">Homebrew Hub</a>. The Game Boy is <a href="https://github.com/binji/binjgb" target="_blank" rel="noopener">binjgb</a> by Ben Smith (<a href="gb/LICENSE-binjgb.txt" target="_blank" rel="noopener">MIT</a>).</p>
             </div>

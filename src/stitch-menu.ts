@@ -83,12 +83,14 @@ export function mountStitchMenu(anchor: HTMLElement) {
     const input = e.target as HTMLInputElement
     if (input.dataset.param) setStitchParam(input.dataset.param as keyof StitchParams, Number(input.value))
   })
-  // a click elsewhere or Escape closes it
+  // a click elsewhere or Escape closes it (and only it: the view under it stays)
   document.addEventListener('click', () => {
     if (!pane.hidden) toggle(false)
   })
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !pane.hidden) toggle(false)
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || pane.hidden || !pane.getClientRects().length) return
+    e.stopImmediatePropagation()
+    toggle(false)
   })
   onStitchChange(show)
   show()

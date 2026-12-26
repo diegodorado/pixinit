@@ -808,11 +808,11 @@ const plainUrl = () => `${import.meta.env.BASE_URL}${location.search}`
 const saveStateNow = async () => {
   clearTimeout(saveId)
   const hash = await encodeState({ width, height, aspect, cells, threads, colors })
-  if (!SHORT_LINKS) window.history.replaceState(null, '', `#${hash}`)
+  if (!SHORT_LINKS) window.history.replaceState(window.history.state, '', `#${hash}`)
   else {
     if (sharedText !== null && hash !== sharedText) {
       sharedText = null
-      window.history.replaceState(null, '', plainUrl())
+      window.history.replaceState(window.history.state, '', plainUrl())
     }
   }
   return hash
@@ -829,7 +829,7 @@ const linkedPattern = (): { text: string; from: 'hash' | 'short' } | null => {
   if (shared) return { text: shared, from: 'short' }
   if (/^\/p\/[^/]+$/.test(location.pathname)) {
     showError('This shared link was not found')
-    window.history.replaceState(null, '', plainUrl())
+    window.history.replaceState(window.history.state, '', plainUrl())
   }
   return null
 }
@@ -859,7 +859,7 @@ const tryLoadState = async () => {
     const text = await encodeState(state)
     // a short link stays in the address until the pattern changes; a long one leaves it on Cloudflare
     if (linked.from === 'short') sharedText = text
-    if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(null, '', plainUrl())
+    if (SHORT_LINKS && linked.from === 'hash') window.history.replaceState(window.history.state, '', plainUrl())
     const own = library.get(current)
     const mine =
       own && (await encodeState(own.state)) === text
@@ -1012,7 +1012,7 @@ const onShareClick = async () => {
     if (short && !current) {
       // the address becomes the link, until the next edit
       sharedText = hash
-      window.history.replaceState(null, '', `${new URL(url).pathname}${location.search}`)
+      window.history.replaceState(window.history.state, '', `${new URL(url).pathname}${location.search}`)
     }
     shareFeedback(short ? 'Link copied' : 'Long link copied')
   } catch {
@@ -1776,7 +1776,8 @@ const init = () => {
       return
     }
     if (playView.isOpen) {
-      playView.close()
+      // held down, it goes back once
+      if (!e.repeat) playView.back()
       return
     }
     if (yarnsPage.isOpen) {
@@ -1876,6 +1877,8 @@ const init = () => {
   // Back and Forward move between views; the pattern stays as it is (its hash is written again)
   window.addEventListener('popstate', () => {
     setView(viewFromUrl(), false)
+    // Play has a level of its own: the games, a game
+    playView.historyMoved()
     saveStateNow()
   })
   paletteBtns.forEach(setupPaletteButton)
