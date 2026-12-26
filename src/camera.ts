@@ -1,4 +1,4 @@
-// The webcam as a picture to import: its frames drawn on a canvas (mirrored or not), which the
+// The webcam as a picture to import: its frames drawn on a canvas, which the
 // importer holds like any picture and redraws at every new frame while live. Snapped, the canvas
 // keeps the last frame and the importer works on it as on a photo.
 
@@ -8,8 +8,8 @@ export interface Camera {
   readonly isOn: boolean
   /** New frames come in (not snapped). */
   live: boolean
-  /** Drawn as in a mirror (the front camera's default). */
-  mirror: boolean
+  /** Known to face away from who holds it (the others are looked at as a mirror). */
+  readonly facesAway: boolean
   /** The cameras there are, once one was allowed; and the one in use. */
   readonly devices: MediaDeviceInfo[]
   readonly deviceId: string | null
@@ -29,7 +29,7 @@ export function createCamera(frame: () => void): Camera {
   let devices: MediaDeviceInfo[] = []
   let deviceId: string | null = null
   let live = true
-  let mirror = true
+  let facesAway = false
   /** Bumped at every start and stop: an old loop sees it and ends. */
   let run = 0
 
@@ -42,7 +42,6 @@ export function createCamera(frame: () => void): Camera {
       canvas.width = w
       canvas.height = h
     }
-    context.setTransform(mirror ? -1 : 1, 0, 0, 1, mirror ? w : 0, 0)
     context.drawImage(video, 0, 0, w, h)
     return true
   }
@@ -82,8 +81,7 @@ export function createCamera(frame: () => void): Camera {
     stream = s
     const settings = s.getVideoTracks()[0]?.getSettings()
     deviceId = settings?.deviceId ?? null
-    // a camera facing away isn't a mirror
-    if (settings?.facingMode === 'environment') mirror = false
+    facesAway = settings?.facingMode === 'environment'
     video.srcObject = s
     await video.play()
     // the first frame, before the importer opens on it
@@ -109,22 +107,8 @@ export function createCamera(frame: () => void): Camera {
     set live(on) {
       live = on
     },
-    get mirror() {
-      return mirror
-    },
-    set mirror(on) {
-      if (on === mirror) return
-      mirror = on
-      // snapped: the frame held turns over too
-      if (!live && canvas.width) {
-        const copy = document.createElement('canvas')
-        copy.width = canvas.width
-        copy.height = canvas.height
-        copy.getContext('2d')!.drawImage(canvas, 0, 0)
-        context.setTransform(-1, 0, 0, 1, canvas.width, 0)
-        context.drawImage(copy, 0, 0)
-        frame()
-      }
+    get facesAway() {
+      return facesAway
     },
     get devices() {
       return devices

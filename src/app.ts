@@ -310,12 +310,12 @@ const importImage = (src: string, name: string, done?: () => void) => {
   // an image from another origin needs CORS for its pixels to be read
   img.crossOrigin = 'anonymous'
   /** Hand the picture to the importer: held, and redrawn from it by the pipeline. */
-  const process = (pixelated: boolean) => {
+  const process = (pixelated: boolean, mirror = false) => {
     importedImage = {
       image: img,
       colors: [],
       crop: { ...NO_CROP },
-      view: { ...NO_VIEW },
+      view: { ...NO_VIEW, mirror },
       pixelated,
       settings: loadSettings(pixelated),
       detection: null,
@@ -337,7 +337,7 @@ const importImage = (src: string, name: string, done?: () => void) => {
     // already a pattern (pixel art in a few colors): as it is, or to the importer as pixel art
     const ix = readIndexed(img)
     if (typeof ix === 'string') process(false)
-    else importDialog.openIndexed(ix, () => process(true))
+    else importDialog.openIndexed(ix, (mirror) => process(true, mirror))
   }
   img.onerror = () => {
     done?.()
@@ -363,6 +363,8 @@ const CAMERA_SETTLE_MS = 1500
 const CAMERA_SETTLE_EVERY_MS = 300
 let cameraStart = 0
 let cameraPalette = 0
+/** The camera is looked at as a mirror, unless it was turned off (or it faces away). */
+let cameraMirror = true
 
 const camera = createCamera(() => {
   const held = importedImage
@@ -381,7 +383,6 @@ const camera = createCamera(() => {
 const importDoneBtn = $<HTMLButtonElement>('importDoneBtn')
 const cameraBar = $('cameraBar')
 const cameraSnapBtn = $<HTMLButtonElement>('cameraSnapBtn')
-const cameraMirrorBtn = $<HTMLButtonElement>('cameraMirrorBtn')
 const cameraPick = $<HTMLSelectElement>('cameraPick')
 const cameraTimerBtn = $<HTMLButtonElement>('cameraTimerBtn')
 const cameraCount = $('cameraCount')
@@ -417,7 +418,6 @@ const updateCameraBar = () => {
   cameraSnapBtn.classList.toggle('primary', camera.live)
   cameraTimerBtn.hidden = !camera.live
   cameraTimerBtn.classList.toggle('on', cameraTimer)
-  cameraMirrorBtn.classList.toggle('on', camera.mirror)
   cameraPick.hidden = camera.devices.length < 2
   cameraPick.innerHTML = camera.devices
     .map((d, i) => `<option value="${d.deviceId}">${d.label || `Camera ${i + 1}`}</option>`)
@@ -452,6 +452,7 @@ const cameraSnap = () => {
 }
 
 const openCamera = async (deviceId?: string) => {
+  const facedAway = camera.facesAway
   try {
     await camera.start(deviceId)
   } catch (e) {
@@ -473,7 +474,7 @@ const openCamera = async (deviceId?: string) => {
       image: camera.canvas,
       colors: [],
       crop: { ...NO_CROP },
-      view: { ...NO_VIEW },
+      view: { ...NO_VIEW, mirror: cameraMirror && !camera.facesAway },
       pixelated: false,
       settings: loadSettings(false),
       detection: null,
@@ -481,7 +482,7 @@ const openCamera = async (deviceId?: string) => {
     cameraStart = cameraPalette = performance.now()
     importDialog.open(true)
     importDialog.introduce()
-  }
+  } else if (camera.facesAway !== facedAway) importDialog.setMirror(cameraMirror && !camera.facesAway)
   updateCameraBar()
 }
 
@@ -1437,6 +1438,9 @@ const importDialog = createImportDialog({
   },
   showPattern: () => showPattern(),
   setColors: (n) => setColors(n),
+  mirrored: (on) => {
+    if (camera.isOn && !camera.facesAway) cameraMirror = on
+  },
   closeThreadPicker: () => closeThreadPicker(),
   showError: (m) => showError(m),
   drawPattern: (context, t) => drawPattern(context, t),
@@ -1889,10 +1893,6 @@ const init = () => {
     cameraTimer = !cameraTimer
     localStorage.setItem(CAMERA_TIMER_KEY, cameraTimer ? '1' : '0')
     if (!cameraTimer) stopCountdown()
-    updateCameraBar()
-  })
-  cameraMirrorBtn.addEventListener('click', () => {
-    camera.mirror = !camera.mirror
     updateCameraBar()
   })
   cameraPick.addEventListener('change', () => openCamera(cameraPick.value))

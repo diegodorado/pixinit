@@ -26,6 +26,7 @@ import {
   type ImageStepId,
   isOn,
   type Knob,
+  mirrorView,
   NO_VIEW,
   OUTLINE_KNOB,
   panBy,
@@ -57,6 +58,8 @@ export interface ImportHost {
   closed(): void
   showPattern(): void
   setColors(n: number): void
+  /** The Mirror switch was turned, on this picture. */
+  mirrored(on: boolean): void
   closeThreadPicker(): void
   /** Shown until closed. */
   showError(message: string): void
@@ -155,6 +158,7 @@ export function createImportDialog(app: ImportHost) {
   const importPreview = $<HTMLCanvasElement>('importPreview')
   const stepPreview = $<HTMLCanvasElement>('stepPreview')
   const previewModes = $('previewModes')
+  const mirrorModes = $('mirrorModes')
   const stepsSummary = $('stepsSummary')
   const stepList = $('stepList')
   const viewList = $('viewList')
@@ -448,7 +452,37 @@ export function createImportDialog(app: ImportHost) {
     }
     // the group's line, for when it's closed
     const { zoom, rotate } = held.view
+    updateMirror()
     viewSummary.textContent = `${zoom.toFixed(2)}× · ${Math.round(rotate)}°`
+  }
+
+  // ---- the picture as in a mirror: a file, the camera, or a picture that already is a pattern ----
+
+  /** A picture that already is a pattern, turned over. */
+  let indexedMirror = false
+
+  const updateMirror = () => {
+    const side = (indexed ? indexedMirror : app.held?.view.mirror) ? 'mirror' : 'normal'
+    mirrorModes.querySelector<HTMLElement>('.toggle')!.dataset.on = side
+    for (const b of mirrorModes.querySelectorAll<HTMLElement>('[data-mirror]'))
+      b.classList.toggle('selected', b.dataset.mirror === side)
+  }
+
+  const toggleMirror = () => {
+    if (indexed && shown) {
+      const { cells, width: w } = shown
+      indexedMirror = !indexedMirror
+      shown = { ...shown, cells: cells.map((_, i) => cells[i - (i % w) + w - 1 - (i % w)]) }
+      app.cells = shown.cells
+      updateMirror()
+      repaintYarns()
+    } else if (app.held) {
+      app.held.view = mirrorView(app.held.view)
+      updateViewRows()
+      // the same picture: the same yarns
+      scheduleRerun(false)
+      app.mirrored(app.held.view.mirror)
+    }
   }
 
   /** The view changed (a slider, a drag or a scroll on the preview): redraw on the next frame. */
@@ -692,7 +726,7 @@ export function createImportDialog(app: ImportHost) {
   /** A picture that already is a pattern is shown as it would be knitted, with no knobs (see openIndexed). */
   const dialogBox = importModal.querySelector<HTMLElement>('.dialog.import')!
   let indexed = false
-  let onProcess: (() => void) | null = null
+  let onProcess: ((mirror: boolean) => void) | null = null
   const setIndexed = (on: boolean) => {
     endMorph()
     indexed = on
@@ -715,13 +749,15 @@ export function createImportDialog(app: ImportHost) {
   /**
    * A picture that already is a pattern: it goes on the canvas as it is (its colors as yarns, the
    * most used one the background) and the view shows it knitted. Done keeps it; `process` hands it
-   * to the importer instead.
+   * to the importer instead (mirrored, if it was).
    */
-  const openIndexed = (ix: Indexed, process: () => void) => {
+  const openIndexed = (ix: Indexed, process: (mirror: boolean) => void) => {
     setEmpty(false)
     app.closeThreadPicker()
     useIndexed(ix)
     setIndexed(true)
+    indexedMirror = false
+    updateMirror()
     onProcess = process
     importModal.hidden = false
     app.opened()
@@ -847,7 +883,11 @@ export function createImportDialog(app: ImportHost) {
   // ---- listeners
 
   importModal.addEventListener('click', (e) => e.stopPropagation())
-  $('indexedProcessBtn').addEventListener('click', () => onProcess?.())
+  $('indexedProcessBtn').addEventListener('click', () => onProcess?.(indexedMirror))
+  // a switch: either side flips it
+  mirrorModes.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest('.toggle')) toggleMirror()
+  })
   // knobs, in both stages
   importModal.addEventListener('input', (e) => {
     const input = e.target as HTMLInputElement
@@ -953,6 +993,9 @@ export function createImportDialog(app: ImportHost) {
     pictureChanged(repalette: boolean) {
       rerunPipeline(repalette)
       if (repalette && !importModal.hidden) updateStitchControls()
+    },
+    setMirror(on: boolean) {
+      if (app.held && app.held.view.mirror !== on) toggleMirror()
     },
     /** Find the person if Background needs it. */
     detect: ensureDetection,

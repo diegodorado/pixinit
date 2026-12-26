@@ -152,8 +152,13 @@
             </div>
           </div>
           <span class="spacer"></span>
+          <div id="mirrorModes" class="choices mirrorModes" title="Left and right swapped, as in a mirror">
+            <div class="toggle" data-on="normal">
+              <button data-mirror="normal">Normal</button>
+              <button data-mirror="mirror">Mirror</button>
+            </div>
+          </div>
           <div id="previewModes" class="choices previewModes" title="What the preview shows · hold P to peek at the picture">
-            <span class="what">Preview</span>
             <div class="toggle" data-on="knit">
               <button data-mode="picture" title="The image after the transform and the preprocess · drag to pan, scroll to zoom">Image</button>
               <button data-mode="knit" title="The stitches, knitted">Knitted</button>
@@ -204,7 +209,6 @@
                 <select id="cameraPick" title="Which camera" hidden></select>
                 <button id="cameraSnapBtn" class="primary"><i class="las la-camera"></i> <span class="label">Snap</span></button>
                 <button id="cameraTimerBtn" title="Snap 3 seconds after the button (or Space)"><i class="las la-stopwatch"></i> 3s</button>
-                <button id="cameraMirrorBtn" title="As in a mirror"><i class="las la-exchange-alt"></i> Mirror</button>
               </div>
               <button id="importDoneBtn" class="primary">Add to library</button>
             </div>

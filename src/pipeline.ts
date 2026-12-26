@@ -161,19 +161,35 @@ export const cleanupSize = (s: PipelineSettings) => (s.dither === 'off' ? s.clea
 /**
  * How the picture sits in the frame the image steps work on, set per picture (not remembered):
  * zoom 1 fills the frame, pan moves the center by a fraction of the picture's width or height,
- * rotation in degrees, clockwise.
+ * rotation in degrees, clockwise. Mirrored, left and right swap before all that.
  */
 export interface View {
   zoom: number
   panX: number
   panY: number
   rotate: number
+  mirror: boolean
 }
 
-export const NO_VIEW: View = { zoom: 1, panX: 0, panY: 0, rotate: 0 }
+export const NO_VIEW: View = { zoom: 1, panX: 0, panY: 0, rotate: 0, mirror: false }
+
+/** What's framed, turned over as in a mirror: it leans and sits the other way too. */
+export const mirrorView = (view: View): View => ({
+  ...view,
+  panX: 0 - view.panX,
+  rotate: 0 - view.rotate,
+  mirror: !view.mirror,
+})
 
 /** The view's rows in the dialog, always first and in this order. */
-export const VIEW_INFO: { key: keyof View; label: string; min: number; max: number; step: number; hint: string }[] = [
+export const VIEW_INFO: {
+  key: Exclude<keyof View, 'mirror'>
+  label: string
+  min: number
+  max: number
+  step: number
+  hint: string
+}[] = [
   { key: 'zoom', label: 'Zoom', min: 0.5, max: 6, step: 0.05, hint: 'Closer or farther · or scroll on the picture' },
   { key: 'panX', label: 'Pan ↔', min: -0.5, max: 0.5, step: 0.01, hint: 'Left or right · or drag the picture' },
   { key: 'panY', label: 'Pan ↕', min: -0.5, max: 0.5, step: 0.01, hint: 'Up or down · or drag the picture' },
@@ -194,11 +210,12 @@ export function viewTransform(view: View, rect: Rect, W: number, H: number): Aff
   const t = (view.rotate * Math.PI) / 180
   const cos = Math.cos(t)
   const sin = Math.sin(t)
-  const a = sx * cos
-  const b = sy * sin
+  const flip = view.mirror ? -1 : 1
+  const a = flip * sx * cos
+  const b = flip * sy * sin
   const c = -sx * sin
   const d = sy * cos
-  const px = rect.x + rect.w * (0.5 + view.panX)
+  const px = rect.x + rect.w * (0.5 + flip * view.panX)
   const py = rect.y + rect.h * (0.5 + view.panY)
   return [a, b, c, d, W / 2 - (a * px + c * py), H / 2 - (b * px + d * py)]
 }
@@ -218,7 +235,8 @@ export function panBy(view: View, rect: Rect, W: number, H: number, dx: number, 
   const ix = (d * dx - c * dy) / det
   const iy = (a * dy - b * dx) / det
   const clampPan = (v: number) => Math.max(-0.5, Math.min(0.5, v))
-  return { ...view, panX: clampPan(view.panX - ix / rect.w), panY: clampPan(view.panY - iy / rect.h) }
+  const flip = view.mirror ? -1 : 1
+  return { ...view, panX: clampPan(view.panX - (flip * ix) / rect.w), panY: clampPan(view.panY - iy / rect.h) }
 }
 
 /**

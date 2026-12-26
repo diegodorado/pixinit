@@ -24,6 +24,7 @@ import {
   OUTLINE_KNOB,
   outlineStitches,
   viewTransform,
+  mirrorView,
   applyAffine,
   panBy,
 } from '../src/pipeline.ts'
@@ -291,11 +292,22 @@ function testView() {
   near(applyAffine(r, 110, 70), 200, 100)
   near(applyAffine(r, 160, 70), 200, 200)
   // dragging moves the picture with the pointer, rotated or not
-  for (const view of [NO_VIEW, { ...NO_VIEW, rotate: 30, zoom: 1.5 }]) {
+  for (const view of [NO_VIEW, { ...NO_VIEW, rotate: 30, zoom: 1.5 }, { ...NO_VIEW, rotate: 30, mirror: true }]) {
     const moved = panBy(view, rect, 400, 200, 20, -10)
     const before = applyAffine(viewTransform(view, rect, 400, 200), 100, 60)
     near(applyAffine(viewTransform(moved, rect, 400, 200), 100, 60), before.x + 20, before.y - 10)
   }
+  // mirrored: what was framed, left and right swapped, however it's turned and moved
+  const framed = { ...NO_VIEW, zoom: 1.7, panX: 0.2, panY: -0.1, rotate: 25 }
+  for (const [x, y] of [
+    [10, 20],
+    [160, 70],
+    [50, 110],
+  ]) {
+    const p = applyAffine(viewTransform(framed, rect, 400, 200), x, y)
+    near(applyAffine(viewTransform(mirrorView(framed), rect, 400, 200), x, y), 400 - p.x, p.y)
+  }
+  assert.deepEqual(mirrorView(mirrorView(framed)), framed)
 }
 
 function testSteps() {

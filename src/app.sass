@@ -479,16 +479,12 @@ $rail-width: 64px
       font-size: 14px
       opacity: 0.8
   // the import: one preview filling the left, the controls in a column on the right
-  // the import's switches in its bar: where the picture is from, and what the preview shows
-  .viewBar .previewModes, .viewBar .pictureSource
+  // the import's switches in its bar: where the picture is from, mirrored or not, and what the preview shows
+  .viewBar .previewModes, .viewBar .mirrorModes, .viewBar .pictureSource
     display: flex
     align-items: center
     &[hidden]
       display: none
-    .what
-      margin-right: 12px
-      font-size: 14px
-      opacity: 0.6
     // a two-way switch: a light thumb slides under the side shown
     .toggle
       position: relative
@@ -508,7 +504,7 @@ $rail-width: 64px
         border-radius: 14px
         background: #fafafa
         transition: transform 0.2s ease
-      &[data-on="knit"]::before, &[data-on="camera"]::before
+      &[data-on="knit"]::before, &[data-on="camera"]::before, &[data-on="mirror"]::before
         transform: translateX(100%)
       button
         position: relative
@@ -2272,9 +2268,6 @@ input.nameField
       font-size: 18px
   #cameraSnapBtn
     flex: 1
-  #cameraMirrorBtn.on
-    background: #fafafa
-    color: #111
   select
     height: 36px
     width: 100%
@@ -2317,7 +2310,7 @@ input.nameField
 .modal .dialog.import .pictureStart
   display: none
 .modal .dialog.import.empty
-  .importBody, #previewModes, #pictureSource, #importPalette
+  .importBody, #previewModes, #pictureSource, #mirrorModes, #importPalette
     display: none
   .pictureStart
     flex: 1
