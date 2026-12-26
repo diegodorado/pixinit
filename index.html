@@ -151,13 +151,6 @@
               <button data-source="camera" title="Your camera, live"><i class="las la-camera"></i> Camera</button>
             </div>
           </div>
-          <!-- the camera as the picture (src/camera.ts): live, knitted, until snapped; then the settings -->
-          <div id="cameraBar" class="cameraBar" hidden>
-            <button id="cameraSnapBtn" class="primary" title="Keep this frame (Space)"><i class="las la-camera"></i> <span class="label">Snap</span></button>
-            <button id="cameraTimerBtn" title="Snap 3 seconds after the button (or Space)"><i class="las la-stopwatch"></i> 3s</button>
-            <button id="cameraMirrorBtn" title="As in a mirror"><i class="las la-exchange-alt"></i> Mirror</button>
-            <select id="cameraPick" title="Which camera" hidden></select>
-          </div>
           <span class="spacer"></span>
           <div id="previewModes" class="choices previewModes" title="What the preview shows · hold P to peek at the picture">
             <span class="what">Preview</span>
@@ -205,7 +198,16 @@
             </div>
             <div id="stitchControls" class="stitchControls"></div>
           </div>
-            <div class="importDone"><button id="importDoneBtn" class="primary" title="Add it to the library">Add to library</button></div>
+            <!-- always in sight, in the order it's done: the camera (src/camera.ts), snap, add -->
+            <div class="importDone">
+              <div id="cameraBar" class="cameraBar" hidden>
+                <select id="cameraPick" title="Which camera" hidden></select>
+                <button id="cameraSnapBtn" class="primary"><i class="las la-camera"></i> <span class="label">Snap</span></button>
+                <button id="cameraTimerBtn" title="Snap 3 seconds after the button (or Space)"><i class="las la-stopwatch"></i> 3s</button>
+                <button id="cameraMirrorBtn" title="As in a mirror"><i class="las la-exchange-alt"></i> Mirror</button>
+              </div>
+              <button id="importDoneBtn" class="primary">Add to library</button>
+            </div>
           </div>
         </div>
       </div>

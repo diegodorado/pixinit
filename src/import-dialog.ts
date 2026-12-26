@@ -37,7 +37,8 @@ import {
   workSize,
   coverBox,
 } from './pipeline.ts'
-import { markPreset, presetButtons } from './size-pane.ts'
+import { mountHoverMenu } from './hover-menu.ts'
+import { SIZE_PRESETS } from './size-pane.ts'
 import { $, clamp, getContext } from './util.ts'
 
 /** What the dialog reads and changes of the app: the pattern on the canvas, and a few of its actions. */
@@ -506,13 +507,88 @@ export function createImportDialog(app: ImportHost) {
     )
   }
 
+  // the dither and the square sizes: as with the palettes, the one under the pointer is shown
+  let ditherMenu: ReturnType<typeof mountHoverMenu> | null = null
+  let squareMenu: ReturnType<typeof mountHoverMenu> | null = null
+  /** What was kept, while another is only looked at. */
+  let keptDither: DitherMethod | null = null
+  let keptSize: { width: number; height: number } | null = null
+
+  const tryDither = (dither: DitherMethod) => {
+    const held = app.held
+    if (!held) return
+    // not saved: only looked at
+    held.settings = { ...held.settings, dither }
+    updateStitchControls()
+    rerunPipeline(false)
+  }
+
+  const mountStitchMenus = () => {
+    // it's the stitches that change
+    const opening = () => {
+      if (mode === 'picture') switchMode('knit')
+    }
+    const dither = () => keptDither ?? app.held?.settings.dither ?? 'off'
+    ditherMenu = mountHoverMenu(
+      $('importDither'),
+      'Mix two yarns stitch by stitch for the tones between them',
+      {
+        button: () => `<span class="label">${DITHER_INFO[dither()].label}</span>`,
+        groups: () => [
+          { items: DITHER_METHODS.map((m) => ({ id: m, html: DITHER_INFO[m].label, hint: DITHER_INFO[m].hint })) },
+        ],
+        kept: dither,
+        opening,
+        preview: (id) => {
+          const kept = dither()
+          keptDither = id === kept ? null : kept
+          tryDither(id as DitherMethod)
+        },
+        keep: (id) => {
+          keptDither = null
+          if (app.held) changeSettings({ ...app.held.settings, dither: id as DitherMethod }, true, false)
+        },
+      },
+      true,
+    )
+    const size = () => keptSize ?? { width: app.width, height: app.height }
+    /** The square size it is, if it's one of them. */
+    const square = () => {
+      const { width, height } = size()
+      return width === height && SIZE_PRESETS.includes(width) ? `${width}` : ''
+    }
+    squareMenu = mountHoverMenu(
+      $('importSquare'),
+      'Square sizes',
+      {
+        // the size itself is in the fields by it
+        button: () => '<span class="label">Square</span>',
+        groups: () => [{ items: SIZE_PRESETS.map((n) => ({ id: `${n}`, html: `${n} × ${n}` })) }],
+        kept: square,
+        opening,
+        preview: (id) => {
+          const kept = size()
+          const back = id === square()
+          keptSize = back ? null : kept
+          if (back) setImportSize(kept.width, kept.height)
+          else setImportSize(Number(id), Number(id))
+        },
+        keep: (id) => {
+          keptSize = null
+          setImportSize(Number(id), Number(id))
+        },
+      },
+      true,
+    )
+  }
+
   /** Stage 2 controls: size, colors, dithering, cleanup. */
   const buildStitchControls = () => {
     stitchControls.innerHTML = `
     <div class="field" title="Pattern size in stitches"><span class="name">Size</span><span class="size">
       <input type="number" data-size="width" min="${MIN_SIZE}" max="${MAX_WIDTH}" /> ×
       <input type="number" data-size="height" min="${MIN_SIZE}" max="${MAX_HEIGHT}" />
-    </span><span class="choices presets">${presetButtons()}</span></div>
+    </span><div id="importSquare"></div></div>
     <div class="field" title="Stitch height / width: depends on yarn and gauge. The picture is fitted to it, so it isn't stretched once knit"><span class="name">Ratio</span><span class="control">
       <input type="range" data-aspect min="${MIN_ASPECT}" max="${MAX_ASPECT}" step="0.01" />
       <input type="number" data-aspect min="${MIN_ASPECT}" max="${MAX_ASPECT}" step="0.01" />
@@ -520,12 +596,11 @@ export function createImportDialog(app: ImportHost) {
     <div class="field"><span class="name">Colors</span><span class="choices">${[2, 3, 4]
       .map((n) => `<button data-colors="${n}">${n}</button>`)
       .join('')}</span></div>
-    <div class="field wrap" title="Mix two yarns stitch by stitch for the tones between them"><span class="name">Dither</span><span class="choices">${DITHER_METHODS.map(
-      (m) => `<button data-dither="${m}" title="${DITHER_INFO[m].hint}">${DITHER_INFO[m].label}</button>`,
-    ).join('')}</span></div>
+    <div class="field" title="Mix two yarns stitch by stitch for the tones between them"><span class="name">Dither</span><div id="importDither"></div></div>
     <div class="field" title="How much of the in-between tones the dithering makes: 0 is the nearest yarn"><span class="name">Strength</span><span class="control">${knobInput(DITHER_STRENGTH_KNOB)}</span></div>
     <div class="field" title="The darker side of edges in the darkest yarn, one stitch thick; the dithering goes around it. Higher: more edges"><span class="name">Outline</span><span class="control">${knobInput(OUTLINE_KNOB)}</span></div>
     <div class="field" title="Patches smaller than this many stitches take the color around them (off while dithering: it would erase the dither)"><span class="name">Cleanup</span><span class="control">${knobInput(CLEANUP_KNOB)}</span></div>`
+    mountStitchMenus()
     updateStitchControls()
   }
 
@@ -567,8 +642,8 @@ export function createImportDialog(app: ImportHost) {
     for (const b of stitchControls.querySelectorAll<HTMLElement>('[data-colors]'))
       b.classList.toggle('selected', Number(b.dataset.colors) === app.colors)
     const dithering = held.settings.dither !== 'off'
-    for (const b of stitchControls.querySelectorAll<HTMLElement>('[data-dither]'))
-      b.classList.toggle('selected', b.dataset.dither === held.settings.dither)
+    ditherMenu?.refresh()
+    squareMenu?.refresh()
     updateKnob(stitchControls, CLEANUP_KNOB, held.settings, !dithering)
     if (dithering)
       stitchControls.querySelector(`[data-knob="${CLEANUP_KNOB.key}"]`)!.nextElementSibling!.textContent = 'off'
@@ -580,7 +655,6 @@ export function createImportDialog(app: ImportHost) {
       input.value = `${input.dataset.size === 'width' ? app.width : app.height}`
     for (const input of stitchControls.querySelectorAll<HTMLInputElement>('[data-aspect]'))
       input.value = `${app.aspect}`
-    markPreset(stitchControls, app.width, app.height)
   }
 
   /**
@@ -854,13 +928,8 @@ export function createImportDialog(app: ImportHost) {
   stitchControls.addEventListener('click', (e) => {
     const target = e.target as HTMLElement
     if (target.closest('summary button')) e.preventDefault()
-    const preset = target.closest<HTMLElement>('[data-preset]')
-    if (preset) setImportSize(Number(preset.dataset.preset), Number(preset.dataset.preset))
     const count = target.closest<HTMLElement>('[data-colors]')
     if (count) app.setColors(Number(count.dataset.colors))
-    const dither = target.closest<HTMLElement>('[data-dither]')?.dataset.dither as DitherMethod | undefined
-    if (dither && app.held && dither !== app.held.settings.dither)
-      changeSettings({ ...app.held.settings, dither }, true, false)
   })
   return {
     el: importModal,

@@ -36,14 +36,14 @@ export interface SizeHost<S> {
   committed(before: S): void
 }
 
-/** Square sizes offered as one-click shortcuts, in the Size pane and the import dialog. */
+/** Square sizes offered as one-click shortcuts, in the Size pane and the picture view. */
 export const SIZE_PRESETS = [32, 48, 64, 96, 128]
 
-export const presetButtons = () =>
+const presetButtons = () =>
   SIZE_PRESETS.map((n) => `<button data-preset="${n}" title="${n} × ${n} stitches">${n}</button>`).join('')
 
 /** Highlight the preset matching the current size, if any. */
-export const markPreset = (root: HTMLElement, width: number, height: number) => {
+const markPreset = (root: HTMLElement, width: number, height: number) => {
   for (const b of root.querySelectorAll<HTMLElement>('[data-preset]'))
     b.classList.toggle('selected', width === height && Number(b.dataset.preset) === width)
 }

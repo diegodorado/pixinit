@@ -378,6 +378,7 @@ const camera = createCamera(() => {
   importDialog.pictureChanged(repalette)
 })
 
+const importDoneBtn = $<HTMLButtonElement>('importDoneBtn')
 const cameraBar = $('cameraBar')
 const cameraSnapBtn = $<HTMLButtonElement>('cameraSnapBtn')
 const cameraMirrorBtn = $<HTMLButtonElement>('cameraMirrorBtn')
@@ -404,11 +405,14 @@ const updateCameraBar = () => {
   toggle.dataset.on = source
   for (const b of toggle.querySelectorAll<HTMLElement>('button'))
     b.classList.toggle('selected', b.dataset.source === source)
-  importDialog.el.querySelector('.dialog')!.classList.toggle('live', camera.isOn && camera.live)
+  // the camera live: every setting works on it; a still (Snap) is what's added
+  const live = camera.isOn && camera.live
+  importDoneBtn.disabled = live
+  importDoneBtn.title = live ? 'Snap a frame first' : 'Add it to the library'
   cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Retake'
   cameraSnapBtn.querySelector('i')!.className = `las ${camera.live ? 'la-camera' : 'la-redo-alt'}`
   cameraSnapBtn.title = camera.live
-    ? `Keep this frame${cameraTimer ? ` in ${CAMERA_TIMER_S} seconds` : ''}, to adjust and import (Space)`
+    ? `Keep this frame${cameraTimer ? ` in ${CAMERA_TIMER_S} seconds` : ''}, to adjust and add (Space)`
     : 'Back to the live camera (Space)'
   cameraSnapBtn.classList.toggle('primary', camera.live)
   cameraTimerBtn.hidden = !camera.live
@@ -1773,7 +1777,7 @@ const init = () => {
   })
   updateColorsUI()
   // the default: a new pattern (nothing is replaced unasked)
-  $('importDoneBtn').addEventListener('click', () => finishImport())
+  importDoneBtn.addEventListener('click', () => finishImport())
   $('newBtn').addEventListener('click', (e) => {
     e.stopPropagation()
     if (sizePane.isOpen) return
