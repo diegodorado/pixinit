@@ -1,4 +1,4 @@
-// Home, the library: the selected pattern knitted, large (scroll to zoom, drag to pan, double-click
+// Home, the library: the selected pattern knitted, large (scroll to zoom, drag to pan, tap
 // to fit), a strip of every pattern along the bottom (arrow keys move along it), and on the right
 // its name (yours can be renamed), what it is, its yarns, and what to do with it. Nothing is drawn
 // here: the pattern selected is the canvas's, and Edit opens it to draw. The whole
@@ -33,6 +33,8 @@ export interface LibraryViewHost {
 
 const ZOOM_MIN = 0.75
 const ZOOM_MAX = 8
+/** How far a press may move and still be a tap, in CSS pixels. */
+const TAP_SLOP = 4
 const MARGIN = 24
 
 /** The pattern one pixel per stitch. */
@@ -348,26 +350,32 @@ export function createLibraryView(host: LibraryViewHost) {
     },
     { passive: false },
   )
+  // a drag pans (zoomed in), a tap fits it again
   stage.addEventListener('pointerdown', (e) => {
-    if (zoom <= 1 || e.button !== 0) return
-    const start = { x: e.clientX - pan.x, y: e.clientY - pan.y }
+    if (e.button !== 0 || !e.isPrimary) return
+    const from = { ...pan }
+    let dragged = false
     stage.setPointerCapture(e.pointerId)
-    stage.classList.add('panning')
     const move = (m: PointerEvent) => {
-      pan = { x: m.clientX - start.x, y: m.clientY - start.y }
+      const dx = m.clientX - e.clientX
+      const dy = m.clientY - e.clientY
+      dragged ||= Math.hypot(dx, dy) > TAP_SLOP
+      if (!dragged || zoom <= 1) return
+      stage.classList.add('panning')
+      pan = { x: from.x + dx, y: from.y + dy }
       draw()
     }
+    const end = (u: PointerEvent) => {
+      stage.removeEventListener('pointermove', move)
+      stage.removeEventListener('pointerup', end)
+      stage.removeEventListener('pointercancel', end)
+      stage.classList.remove('panning')
+      if (u.type === 'pointerup' && !dragged) fit()
+    }
     stage.addEventListener('pointermove', move)
-    stage.addEventListener(
-      'pointerup',
-      () => {
-        stage.removeEventListener('pointermove', move)
-        stage.classList.remove('panning')
-      },
-      { once: true },
-    )
+    stage.addEventListener('pointerup', end)
+    stage.addEventListener('pointercancel', end)
   })
-  stage.addEventListener('dblclick', fit)
   new ResizeObserver(draw).observe(stage)
 
   /** Open on pattern `id` (by default the one on the canvas, else the first). */
