@@ -1785,12 +1785,14 @@ const slidePalette = (from: number, to: number) => {
 
 /**
  * Click selects the slot, drag moves it to another position, right click or long press opens
- * the picker for it.
+ * the picker for it. A drag ends where it's let go; Escape, or losing the pointer (another window,
+ * another finger, a release that never came), puts the colors back as they were.
  */
 const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   let timer: ReturnType<typeof setTimeout> | undefined
   let suppressClick = false
   let drag: {
+    pointerId: number
     startX: number
     startY: number
     at: number
@@ -1818,7 +1820,10 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   })
   btn.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return
-    drag = { startX: e.clientX, startY: e.clientY, at: slot, active: false }
+    // one still going on: its release never came
+    endDrag(false)
+    suppressClick = false
+    drag = { pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, at: slot, active: false }
     btn.setPointerCapture(e.pointerId)
     if (e.pointerType !== 'mouse')
       timer = setTimeout(() => {
@@ -1828,7 +1833,9 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
       }, LONG_PRESS_MS)
   })
   btn.addEventListener('pointermove', (e) => {
-    if (!drag) return
+    if (drag?.pointerId !== e.pointerId) return
+    // let go where it wasn't heard
+    if (!e.buttons) return endDrag(false)
     if (!drag.active) {
       if (Math.abs(e.clientY - drag.startY) < DRAG_THRESHOLD) return
       drag.active = true
@@ -1863,23 +1870,46 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
     drag.at = to
     paletteBtns[to].classList.add('dragging')
   })
-  const endDrag = () => {
+  /** The drag is over: kept as it is (one undo step), or the colors back as they were. */
+  const endDrag = (keep: boolean) => {
     clearTimeout(timer)
-    if (drag?.active) {
-      paletteBtns[drag.at].classList.remove('dragging')
-      drag.ghost?.remove()
-      $('colorBar').classList.remove('reordering')
-      suppressClick = true
-      if (drag.at !== slot) {
-        undoHistory.push(drag.before!)
-        updateHistoryUI()
-        saveState()
-      }
-    }
+    const ended = drag
+    // first: letting the pointer go ends it again
     drag = null
+    if (!ended?.active) return
+    paletteBtns[ended.at].classList.remove('dragging')
+    ended.ghost?.remove()
+    $('colorBar').classList.remove('reordering')
+    // the click of the release, wherever it comes
+    suppressClick = true
+    if (ended.at === slot) return
+    if (keep) {
+      undoHistory.push(ended.before!)
+      updateHistoryUI()
+      saveState()
+    } else {
+      restore(ended.before!)
+      changePaletteIndex(slot)
+    }
   }
-  btn.addEventListener('pointerup', endDrag)
-  btn.addEventListener('pointercancel', endDrag)
+  const ended = (keep: boolean) => (e: PointerEvent) => {
+    if (drag?.pointerId === e.pointerId) endDrag(keep)
+  }
+  btn.addEventListener('pointerup', ended(true))
+  btn.addEventListener('pointercancel', ended(false))
+  btn.addEventListener('lostpointercapture', ended(false))
+  window.addEventListener('blur', () => endDrag(false))
+  // caught first: while dragging, no key does anything else
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!drag?.active) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (e.key === 'Escape') endDrag(false)
+    },
+    true,
+  )
 }
 
 // --- size pane (size-pane.ts): width, height, stitch ratio and crop, one undo step
