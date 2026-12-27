@@ -4,6 +4,7 @@
 // here: the pattern selected is the canvas's, and Edit opens it to draw. The whole
 // library can be looked at in a palette (in the bar): the patterns keep their own yarns.
 import { ask } from './ask.ts'
+import { createFullscreen } from './fullscreen.ts'
 import { KnitRenderer } from './knit-render.ts'
 import type { Library, LibraryItem } from './library.ts'
 import { mountPaletteMenu } from './palette-menu.ts'
@@ -22,15 +23,21 @@ export interface LibraryViewHost {
   edit(id: string): void
   /** The yarns you have. */
   catalog(): string[]
-  /** The palette patterns are seen in, here and when drawing (its id). */
+  /** The palette patterns are seen in, here (its id). */
   palette(): string
   setPalette(id: string): void
   addYarns(yarns: string[]): void
   /** Your pattern `id` was deleted. */
   deleted(id: string): void
+  showError(message: string): void
   closed(): void
 }
 
+/** Full screen, each pattern is shown this long, */
+const SLIDE_MS = 6000
+/** and fades into the next one: by itself, or sooner with the arrows. */
+const FADE_MS = 1200
+const FADE_KEY_MS = 400
 const ZOOM_MIN = 0.75
 const ZOOM_MAX = 8
 /** How far a press may move and still be a tap, in CSS pixels. */
@@ -84,7 +91,8 @@ export function createLibraryView(host: LibraryViewHost) {
     const H = stage.clientHeight
     if (!W || !H) return
     const { width, height, aspect } = it.state
-    const fit = Math.min((W - 2 * MARGIN) / width, (H - 2 * MARGIN) / (height * aspect))
+    const margin = full.isOn ? 0 : MARGIN
+    const fit = Math.min((W - 2 * margin) / width, (H - 2 * margin) / (height * aspect))
     const w = width * fit * zoom
     const h = height * aspect * fit * zoom
     knit.draw(image, W, H, { x: (W - w) / 2 + pan.x, y: (H - h) / 2 + pan.y, w, h })
@@ -137,12 +145,14 @@ export function createLibraryView(host: LibraryViewHost) {
     return palette.id === PICTURE ? threads : pictureThreads(threads.slice(0, colors), palette, host.catalog())
   }
 
-  const paletteMenu = mountPaletteMenu(paletteEl, 'See the library in a palette: the patterns keep their own yarns', {
+  const paletteMenu = mountPaletteMenu(paletteEl, 'View in a palette', {
     groups: () => {
       const it = item()
       return it ? palettesOf(it) : []
     },
     kept: () => host.palette(),
+    // only how they're shown: Edit is where a pattern changes
+    note: 'View only',
     preview: (p) => {
       // back on the one kept: nothing is tried
       const it = item()
@@ -249,7 +259,45 @@ export function createLibraryView(host: LibraryViewHost) {
     showSelected()
     if (changed) fit()
     else draw()
-    editBtn.disabled = duplicateBtn.disabled = deleteBtn.disabled = !it
+    editBtn.disabled = duplicateBtn.disabled = deleteBtn.disabled = fullBtn.disabled = !it
+  }
+
+  // ---- full screen: a slideshow of the library, around and around; the arrows still move ----
+
+  const fullBtn = modal.querySelector<HTMLButtonElement>('#libFullBtn')!
+  const leaving = modal.querySelector<HTMLCanvasElement>('#libLeaving')!
+  let slideTimer: ReturnType<typeof setTimeout> | undefined
+  /** Space holds the one shown. */
+  let held = false
+  /** The next one, in a while: counted again from any move. */
+  const waitSlide = () => {
+    clearTimeout(slideTimer)
+    if (full.isOn && !held) slideTimer = setTimeout(() => slide(1, FADE_MS), SLIDE_MS)
+  }
+  const full = createFullscreen(modal.querySelector<HTMLElement>('.dialog')!, 'libFullBtn', host.showError, () => {
+    held = false
+    leaving.hidden = true
+    fit()
+    waitSlide()
+  })
+
+  /** To the next pattern (or back), the one shown fading into it; after the last, the first. */
+  const slide = (by: number, ms: number) => {
+    const items = library.items
+    waitSlide()
+    if (items.length < 2) return
+    // what's on screen stays over the new one, and goes
+    leaving.width = preview.width
+    leaving.height = preview.height
+    leaving.getContext('2d')!.drawImage(preview, 0, 0)
+    leaving.hidden = false
+    const at = items.findIndex((i) => i.id === selected)
+    select(items[(at + by + items.length) % items.length].id)
+    for (const a of [...leaving.getAnimations(), ...preview.getAnimations()]) a.cancel()
+    preview.animate({ opacity: [0, 1] }, { duration: ms, easing: 'ease-out' })
+    leaving.animate({ opacity: [1, 0] }, { duration: ms, easing: 'ease-in-out' }).onfinish = () => {
+      leaving.hidden = true
+    }
   }
 
   /** Move along the strip. */
@@ -315,7 +363,18 @@ export function createLibraryView(host: LibraryViewHost) {
     if (modal.hidden || e.defaultPrevented || document.querySelector('.modal.ask:not([hidden])')) return
     if ((e.target as HTMLElement).matches('input, textarea, select')) return
     const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]
-    if (by !== undefined) {
+    if (e.code === 'KeyF' && !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) && item()) {
+      e.preventDefault()
+      full.toggle()
+    } else if (full.isOn) {
+      // only what's looked at: nothing is edited or deleted from here
+      if (by !== undefined) slide(by, FADE_KEY_MS)
+      else if (e.code === 'Space') {
+        if (!e.repeat) held = !held
+        waitSlide()
+      } else return
+      e.preventDefault()
+    } else if (by !== undefined) {
       e.preventDefault()
       step(by)
     } else if (e.key === 'Home' || e.key === 'End') {
@@ -336,6 +395,7 @@ export function createLibraryView(host: LibraryViewHost) {
     'wheel',
     (e) => {
       e.preventDefault()
+      waitSlide()
       const before = zoom
       zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * Math.exp(-e.deltaY / 400)))
       if (zoom <= 1) pan = { x: 0, y: 0 }
@@ -353,6 +413,7 @@ export function createLibraryView(host: LibraryViewHost) {
   // a drag pans (zoomed in), a tap fits it again
   stage.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !e.isPrimary) return
+    waitSlide()
     const from = { ...pan }
     let dragged = false
     stage.setPointerCapture(e.pointerId)
@@ -389,6 +450,8 @@ export function createLibraryView(host: LibraryViewHost) {
   const close = () => {
     if (modal.hidden) return
     paletteMenu.close()
+    full.leave()
+    clearTimeout(slideTimer)
     modal.hidden = true
     host.closed()
   }

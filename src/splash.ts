@@ -1,18 +1,13 @@
-// The welcome screen: what a visit shows first (once per tab, and not when a link opens a pattern),
-// with the ways to start: drawing (the pattern from last time, or a blank one), a photo, and once
-// you have patterns of your own, the library. Each is shown by a little pixel art, knitted (the
-// library by your newest pattern).
+// The welcome screen: what a visit shows while there is nothing in the library yet (and no link opens
+// a pattern), with the ways to start: a picture, or a game. Each is shown by a little pixel art, knitted.
 import { KnitRenderer } from './knit-render.ts'
 import { DEFAULT_ASPECT } from './pattern.ts'
 import { $ } from './util.ts'
 
 /** The ways to start, by the data-start of their buttons. */
 export interface SplashHost {
-  draw(): void
   photo(): void
-  library(): void
-  /** Your newest pattern (one pixel per stitch) and its stitch ratio, to show the library by; null: none yet. */
-  libraryPicture(): { image: ImageData; aspect: number } | null
+  play(): void
 }
 
 /** A pixel art: rows of characters, each a color of `colors` ('.' the background). */
@@ -23,19 +18,23 @@ interface Art {
 
 const BACKGROUND = '#1c1c1c'
 
-const HEART: Art = {
+/** A game console, a face on its screen. */
+const GAME: Art = {
   rows: [
-    '.RR...RR.', //
-    'RWWR.RRRR',
-    'RWRRRRRRR',
-    'RRRRRRRRR',
-    'RRRRRRRRR',
-    '.RRRRRRR.',
-    '..RRRRR..',
-    '...RRR...',
-    '....R....',
+    'GGGGGGGGG', //
+    'GDDDDDDDG',
+    'GDLLLLLDG',
+    'GDLPLPLDG',
+    'GDLLLLLDG',
+    'GDLPPPLDG',
+    'GDDDDDDDG',
+    'GGGGGGGGG',
+    'GGKGGGGRG',
+    'GKKKGGRGG',
+    'GGKGGGGGG',
+    'GGGGGGGG.',
   ],
-  colors: { R: '#e8323c', W: '#fafafa' },
+  colors: { G: '#c9c5ba', D: '#4a4a58', L: '#9bbc0f', P: '#1f4a1f', K: '#1c1c1c', R: '#b0245c' },
 }
 
 /** A face, with sunglasses. */
@@ -86,16 +85,10 @@ const stitchesOf = (art: Art, cols: number, rows: number) => {
 
 export function createSplash(app: SplashHost) {
   const el = $('splash')
-  const pictures = [...el.querySelectorAll<HTMLCanvasElement>('canvas[data-art]:not([data-art="library"])')].map(
-    (canvas) => ({
-      knit: new KnitRenderer(canvas),
-      art: canvas.dataset.art === 'face' ? FACE : HEART,
-    }),
-  )
-  const libraryCanvas = el.querySelector<HTMLCanvasElement>('canvas[data-art="library"]')!
-  const libraryButton = libraryCanvas.closest<HTMLElement>('button')!
-  let libraryKnit: KnitRenderer | null = null
-
+  const pictures = [...el.querySelectorAll<HTMLCanvasElement>('canvas[data-art]')].map((canvas) => ({
+    knit: new KnitRenderer(canvas),
+    art: canvas.dataset.art === 'face' ? FACE : GAME,
+  }))
   const drawPictures = () => {
     for (const { knit, art } of pictures) {
       const { clientWidth: w, clientHeight: h } = knit.canvas
@@ -103,25 +96,10 @@ export function createSplash(app: SplashHost) {
       const rows = Math.round((STITCHES * h) / (w * DEFAULT_ASPECT))
       knit.draw(stitchesOf(art, STITCHES, rows), w, h)
     }
-    // the library: your newest pattern, fitted (and only with one)
-    const newest = app.libraryPicture()
-    libraryButton.hidden = !newest
-    el.querySelector('.starts')!.classList.toggle('three', !!newest)
-    if (!newest) return
-    const { clientWidth: w, clientHeight: h } = libraryCanvas
-    if (!w || !h) return
-    libraryKnit ??= new KnitRenderer(libraryCanvas)
-    const { image, aspect } = newest
-    const fit = Math.min((w * 0.86) / image.width, (h * 0.86) / (image.height * aspect))
-    const pw = image.width * fit
-    const ph = image.height * aspect * fit
-    libraryKnit.draw(image, w, h, { x: (w - pw) / 2, y: (h - ph) / 2, w: pw, h: ph })
   }
 
   const show = () => {
     el.hidden = false
-    // the library's card first, so the others are measured with it in place
-    libraryButton.hidden = !app.libraryPicture()
     drawPictures()
   }
 

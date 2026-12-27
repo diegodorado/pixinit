@@ -7,7 +7,13 @@ const IDLE_MS = 1500
 /** Escape that left the full screen isn't Escape in the view too (some browsers send both). */
 const ESCAPE_MS = 300
 
-export function createFullscreen(dialog: HTMLElement, buttonId: string, failed: (message: string) => void) {
+/** `changed` is called when it goes full screen, and when it leaves. */
+export function createFullscreen(
+  dialog: HTMLElement,
+  buttonId: string,
+  failed: (message: string) => void,
+  changed?: () => void,
+) {
   const button = $<HTMLButtonElement>(buttonId)
   const isOn = () => document.fullscreenElement === dialog
   let idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -46,9 +52,13 @@ export function createFullscreen(dialog: HTMLElement, buttonId: string, failed: 
       awake?.then((lock) => lock?.release())
       awake = null
     } else awake = navigator.wakeLock?.request('screen').catch(() => null) ?? null
+    changed?.()
   })
 
   return {
+    get isOn() {
+      return isOn()
+    },
     toggle,
     leave,
     /** Escape was for the full screen: left by it, or just now. */

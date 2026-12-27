@@ -15,6 +15,8 @@ export interface HoverMenuHost {
   button(): string
   /** What there is to pick now, in groups (with a title, or without). */
   groups(): { title?: string; items: HoverMenuItem[] }[]
+  /** What picking one does, said at the top of the menu. */
+  note?: string
   /** The id of the one kept; none of them, if it isn't in the menu. */
   kept(): string
   /** Show it for a moment, keeping nothing; the one kept again when it ends. */
@@ -40,7 +42,8 @@ export function mountHoverMenu(anchor: HTMLElement, title: string, host: HoverMe
     const kept = host.kept()
     button.innerHTML = `${host.button()} <i class="las la-angle-down caret"></i>`
     if (menu.hidden) return
-    const html = host
+    const note = host.note ? `<p class="note">${esc(host.note)}</p>` : ''
+    const items = host
       .groups()
       .map(
         (g) =>
@@ -53,6 +56,7 @@ export function mountHoverMenu(anchor: HTMLElement, title: string, host: HoverMe
       )
       .join('')
     // trying one refreshes this too: left as it is, the arrows go on from the one lit
+    const html = note + items
     if (html === written) return
     written = html
     menu.innerHTML = html

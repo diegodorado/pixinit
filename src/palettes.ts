@@ -362,7 +362,7 @@ export const picturePalettes = (picture: SlotColors, catalog: string[]): Palette
 
 /** The palettes a pattern can be shown in: its own yarns, and the shared ones. */
 export const patternPalettes = (own: string[], catalog: string[]): PaletteGroup[] => [
-  { title: 'This pattern', items: [{ id: PICTURE, name: 'From pattern', colors: byLightness(own) }] },
+  { title: 'This pattern', items: [{ id: PICTURE, name: 'Own yarns', colors: byLightness(own) }] },
   ...sharedPalettes(own, catalog),
 ]
 

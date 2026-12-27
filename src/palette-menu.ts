@@ -12,6 +12,8 @@ export interface PaletteMenuHost {
   /** Show it for a moment, keeping nothing; the one kept again when it ends. */
   preview(p: Palette): void
   keep(p: Palette): void
+  /** What picking one does, said at the top of the menu. */
+  note?: string
   /** The menu opens. */
   opening?(): void
 }
@@ -27,7 +29,8 @@ export function mountPaletteMenu(anchor: HTMLElement, title: string, host: Palet
   const kept = () => findPalette(shown, host.kept())
   anchor.classList.add('palettePick')
   const menu = mountHoverMenu(anchor, `${title} (P)`, {
-    button: () => `${dots(kept().colors)} <span class="label">${esc(kept().name)}</span>`,
+    button: () => `${dots(kept().colors)} <i class="las la-palette"></i>`,
+    note: host.note,
     groups: () =>
       shown.map((g) => ({
         title: g.title,

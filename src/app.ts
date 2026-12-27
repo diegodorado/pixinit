@@ -130,7 +130,7 @@ const setCatalog = (next: string[]) => {
 let mouseDown = false
 /** Threads shown while choosing a color in the picker; null when not previewing. */
 let previewThreads: string[] | null = null
-/** The palette patterns are seen in, here and in the library (its id); they keep their own yarns. */
+/** The palette patterns are seen in, in the library (its id); they keep their own yarns. Editing, they're seen in those. */
 let seenIn = PICTURE
 /** One only looked at, under the pointer in the menu. */
 let tryingPalette: string | null = null
@@ -162,7 +162,7 @@ const palettes = () => patternPalettes(threads.slice(0, colors), catalog)
 
 /** The yarns the canvas is seen in: those being chosen, else its own or the palette's. */
 const shownThreads = () => {
-  const id = tryingPalette ?? seenIn
+  const id = tryingPalette ?? (view === 'draw' ? PICTURE : seenIn)
   if (previewThreads || id === PICTURE) return previewThreads ?? threads
   const palette = findPalette(palettes(), id)
   return palette.id === PICTURE ? threads : pictureThreads(threads.slice(0, colors), palette, catalog)
@@ -939,7 +939,7 @@ const library = new Library()
 library.listen(() => updatePatternInfo())
 
 /**
- * The library pattern on the canvas; null: a new one, kept once something is drawn. A reload brings
+ * The library pattern on the canvas; null: none (nothing to edit). A reload brings
  * back this tab's; a new tab, the last one of any.
  */
 let current: string | null = sessionStorage.getItem('current') ?? localStorage.getItem('current')
@@ -954,7 +954,7 @@ const patternName = nameField($<HTMLInputElement>('nameField'), {
     else importName = name
   },
   editable: () => true,
-  placeholder: 'New pattern',
+  placeholder: 'Name',
 })
 
 const setCurrent = (id: string | null) => {
@@ -1063,44 +1063,26 @@ const tryLoadState = async () => {
   return true
 }
 
-/** The pattern on the canvas last time back on it (or a new one, if it's gone). */
+/** The pattern on the canvas last time back on it (or none, if it's gone). */
 const loadKept = () => {
   const item = library.get(current)
   if (item) applyState(item.state)
   else setCurrent(null)
 }
 
-// --- the splash (splash.ts): the first thing a visit shows, once per tab
+// --- the splash (splash.ts): what a visit shows while the library is empty, once per tab
 
 const leaveSplash = () => sessionStorage.setItem(STARTED_KEY, '1')
 
-/** The bar's name: the splash again (Start drawing comes back to the pattern). */
-const showSplash = () => {
-  closeThreadPicker()
-  splash.show()
-}
-
 const splash = createSplash({
-  // the pattern is already on the canvas (the one from last time, or a blank one): draw on it
-  draw: () => {
-    leaveSplash()
-    setView('draw')
-  },
   // the splash stays until the import view opens (cancelling the picker comes back to it)
   photo: () => {
     leaveSplash()
     setView('picture')
   },
-  library: () => {
+  play: () => {
     leaveSplash()
-    setView('library')
-  },
-  libraryPicture: () => {
-    const newest = library.items[0]
-    if (!newest) return null
-    const image = new ImageData(newest.state.width, newest.state.height)
-    toRgba(newest.state.cells, newest.state.threads, image.data)
-    return { image, aspect: newest.state.aspect }
+    setView('play')
   },
 })
 
@@ -1115,13 +1097,14 @@ const openPastedLink = async () => {
   if (libraryView.isOpen) libraryView.open()
 }
 
-/** On load: a link's pattern, else the last one; the first time in this tab, the splash over it. */
+/** On load: a link's pattern, else the last one; with an empty library, the splash (once in this tab). */
 const start = async () => {
   await library.load()
   if (await tryLoadState()) leaveSplash()
   else {
     loadKept()
-    if (!sessionStorage.getItem(STARTED_KEY) && view === HOME) splash.show()
+    if (view === 'draw' && current === null) setView(HOME, false)
+    if (!library.items.length && !sessionStorage.getItem(STARTED_KEY) && view === HOME) splash.show()
   }
   updatePatternInfo()
   // home opened before the library had loaded: on the pattern now on the canvas
@@ -1318,6 +1301,7 @@ const libraryView = createLibraryView({
     seenIn = id
   },
   addYarns: (yarns) => setCatalog([...catalog, ...yarns]),
+  showError: (m) => showError(m),
   // the pattern on the canvas was deleted: the canvas stays, as a new one (kept again if drawn on)
   deleted: (id) => {
     if (id === current) setCurrent(null)
@@ -1332,17 +1316,6 @@ const playView = createPlayView({
   catalog: () => catalog,
   closed: () => viewClosed('play'),
 })
-
-/** A blank canvas, the same size and colors, kept in the library on its first stroke. */
-const newPattern = () => {
-  checkpoint()
-  importName = null
-  setCurrent(null)
-  importedImage = null
-  cells = new Uint8Array(width * height)
-  showPattern()
-  closeThreadPicker()
-}
 
 const tryConnectSerial = async () => {
   const ports = await navigator.serial.getPorts()
@@ -1384,29 +1357,39 @@ const changePaletteIndex = (i: number) => {
   updateSelectedColor()
 }
 
-const drawPalette = mountPaletteMenu($('drawPalette'), 'See it in a palette: the pattern keeps its own yarns', {
-  groups: () => palettes(),
-  kept: () => seenIn,
+/** The pattern in a palette: its yarns change (one undo step). */
+const drawPalette = mountPaletteMenu($('drawPalette'), 'Change palette', {
+  groups: () => {
+    const [own, ...others] = palettes()
+    return [{ ...own, items: own.items.map((p) => ({ ...p, name: 'Its yarns now' })) }, ...others]
+  },
+  kept: () => PICTURE,
+  note: 'Changes the pattern',
   opening: () => closeThreadPicker(),
   preview: (p) => {
-    // back on the one kept: nothing is tried
-    tryingPalette = p.id === findPalette(palettes(), seenIn).id ? null : p.id
+    // back on its own: nothing is tried
+    tryingPalette = p.id === PICTURE ? null : p.id
     updateSelectedColor()
     render()
   },
-  keep: (p) => seeIn(p.id),
+  keep: (p) => {
+    tryingPalette = p.id
+    const next = shownThreads()
+    tryingPalette = null
+    if (next.some((t, i) => t !== threads[i])) {
+      checkpoint()
+      threads = [...next]
+      saveState()
+      // back in the library, it's seen as it was left
+      seenIn = PICTURE
+    }
+    updateSelectedColor()
+    render()
+  },
 })
 
-const seeIn = (id: string) => {
-  seenIn = id
-  tryingPalette = null
-  updateSelectedColor()
-  render()
-}
-
-/** Choose a slot's yarn: the pattern in its own yarns, or the change wouldn't be seen. */
+/** Choose a slot's yarn. */
 const chooseYarn = (slot: number) => {
-  if (seenIn !== PICTURE) seeIn(PICTURE)
   picker.open(slot)
 }
 
@@ -1639,7 +1622,7 @@ type ViewId = 'draw' | 'picture' | 'library' | 'machine' | 'yarns' | 'play'
 const VIEWS: ViewId[] = ['draw', 'picture', 'library', 'machine', 'yarns', 'play']
 let view: ViewId = 'draw'
 
-/** Home: the library (read only); drawing is a view of its own, opened with Edit, New or Import. */
+/** Home: the library (read only); drawing on a pattern is a view of its own, opened with Edit. */
 const HOME: ViewId = 'library'
 /** Where a view's back button (or Escape, or Cancel) goes: the view it was opened from. */
 let returnTo: ViewId = HOME
@@ -1664,7 +1647,10 @@ const updateViewButtons = () => {
   if (view === 'draw') {
     updateSelectedColor()
     render()
-  } else drawPalette.close()
+  } else {
+    drawPalette.close()
+    if (seenIn !== PICTURE) render()
+  }
 }
 
 /** The view in the address (?view=…); `push` adds a Back step. */
@@ -1683,7 +1669,12 @@ const writeViewUrl = (push: boolean) => {
  * the file picker instead).
  */
 const setView = (next: ViewId, push = true, yarn: string | null = null) => {
-  if (next === view) return
+  // nothing to edit (an old address, or its pattern is gone): home
+  if (next === 'draw' && current === null) next = HOME
+  if (next === view) {
+    writeViewUrl(false)
+    return
+  }
   const prev = view
   // a view opened from home or from drawing goes back there
   if ((prev === 'library' || prev === 'draw') && next !== 'library' && next !== 'draw') returnTo = prev
@@ -1739,6 +1730,9 @@ const finishImport = () => {
   showPattern()
   // kept now (not after the usual pause): closed, the import goes home, which shows its pattern
   keepInLibrary(true)
+  // editing starts from it: undo doesn't go back to the canvas before
+  undoHistory.clear()
+  updateHistoryUI()
   importDialog.close()
 }
 
@@ -2008,12 +2002,6 @@ const init = () => {
   updateColorsUI()
   // the default: a new pattern (nothing is replaced unasked)
   importDoneBtn.addEventListener('click', () => finishImport())
-  $('newBtn').addEventListener('click', (e) => {
-    e.stopPropagation()
-    if (sizePane.isOpen) return
-    newPattern()
-    setView('draw')
-  })
   $('importCancelBtn').addEventListener('click', cancelImport)
   // a stroke ends wherever the button is released
   window.addEventListener('mouseup', handleCanvasMouseUp)
@@ -2034,7 +2022,7 @@ const init = () => {
   })
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return
-    // the splash: Start drawing
+    // the splash: home
     if (splash.isOpen) {
       splash.hide()
       leaveSplash()
@@ -2100,7 +2088,6 @@ const init = () => {
 
   filepicker.addEventListener('change', handleFileChange)
   serialBtn.addEventListener('click', onSerialClick)
-  $('homeBtn').addEventListener('click', showSplash)
   // the yarns view opens at the yarn being drawn with
   $('yarnsBtn').addEventListener('click', () => setView('yarns', true, threads[paletteIndex]))
   $('homeYarnsBtn').addEventListener('click', () => setView('yarns'))

@@ -70,6 +70,13 @@ export interface ImportHost {
   drawPattern(context: CanvasRenderingContext2D, threads: string[]): void
 }
 
+/** The sizes in the Presets menu, by their shape in stitches. */
+const SHAPES: { title: string; sizes: [number, number][] }[] = [
+  { title: 'Square', sizes: SIZE_PRESETS.map((n) => [n, n]) },
+  { title: '3 × 2', sizes: [32, 48, 64, 96, 128].map((h) => [(h * 3) / 2, h]) },
+  { title: '4 × 2', sizes: [32, 48, 64, 96].map((h) => [h * 2, h]) },
+]
+
 export function createImportDialog(app: ImportHost) {
   // ---- what the picture is knitted in ----
 
@@ -565,9 +572,9 @@ export function createImportDialog(app: ImportHost) {
     )
   }
 
-  // the dither and the square sizes: as with the palettes, the one under the pointer is shown
+  // the dither and the sizes: as with the palettes, the one under the pointer is shown
   let ditherMenu: ReturnType<typeof mountHoverMenu> | null = null
-  let squareMenu: ReturnType<typeof mountHoverMenu> | null = null
+  let sizeMenu: ReturnType<typeof mountHoverMenu> | null = null
   /** What was kept, while another is only looked at. */
   let keptDither: DitherMethod | null = null
   let keptSize: { width: number; height: number } | null = null
@@ -610,30 +617,33 @@ export function createImportDialog(app: ImportHost) {
       true,
     )
     const size = () => keptSize ?? { width: app.width, height: app.height }
-    /** The square size it is, if it's one of them. */
-    const square = () => {
-      const { width, height } = size()
-      return width === height && SIZE_PRESETS.includes(width) ? `${width}` : ''
-    }
-    squareMenu = mountHoverMenu(
-      $('importSquare'),
-      'Square sizes',
+    const idOf = (w: number, h: number) => `${w}x${h}`
+    const sizeOf = (id: string) => id.split('x').map(Number) as [number, number]
+    /** The size it is (none, if it isn't one of them). */
+    const preset = () => idOf(size().width, size().height)
+    sizeMenu = mountHoverMenu(
+      $('importPresets'),
+      'Sizes to pick from, in stitches',
       {
         // the size itself is in the fields by it
-        button: () => '<span class="label">Square</span>',
-        groups: () => [{ items: SIZE_PRESETS.map((n) => ({ id: `${n}`, html: `${n} × ${n}` })) }],
-        kept: square,
+        button: () => '<span class="label">Presets</span>',
+        groups: () =>
+          SHAPES.map(({ title, sizes }) => ({
+            title,
+            items: sizes.map(([w, h]) => ({ id: idOf(w, h), html: `${w} × ${h}` })),
+          })),
+        kept: preset,
         opening,
         preview: (id) => {
           const kept = size()
-          const back = id === square()
+          const back = id === preset()
           keptSize = back ? null : kept
           if (back) setImportSize(kept.width, kept.height)
-          else setImportSize(Number(id), Number(id))
+          else setImportSize(...sizeOf(id))
         },
         keep: (id) => {
           keptSize = null
-          setImportSize(Number(id), Number(id))
+          setImportSize(...sizeOf(id))
         },
       },
       true,
@@ -646,7 +656,7 @@ export function createImportDialog(app: ImportHost) {
     <div class="field" title="Pattern size in stitches"><span class="name">Size</span><span class="size">
       <input type="number" data-size="width" min="${MIN_SIZE}" max="${MAX_WIDTH}" /> ×
       <input type="number" data-size="height" min="${MIN_SIZE}" max="${MAX_HEIGHT}" />
-    </span><div id="importSquare"></div></div>
+    </span><div id="importPresets"></div></div>
     <div class="field" title="Stitch height / width: depends on yarn and gauge. The picture is fitted to it, so it isn't stretched once knit"><span class="name">Ratio</span><span class="control">
       <input type="range" data-aspect min="${MIN_ASPECT}" max="${MAX_ASPECT}" step="0.01" />
       <input type="number" data-aspect min="${MIN_ASPECT}" max="${MAX_ASPECT}" step="0.01" />
@@ -701,7 +711,7 @@ export function createImportDialog(app: ImportHost) {
       b.classList.toggle('selected', Number(b.dataset.colors) === app.colors)
     const dithering = held.settings.dither !== 'off'
     ditherMenu?.refresh()
-    squareMenu?.refresh()
+    sizeMenu?.refresh()
     updateKnob(stitchControls, CLEANUP_KNOB, held.settings, !dithering)
     if (dithering)
       stitchControls.querySelector(`[data-knob="${CLEANUP_KNOB.key}"]`)!.nextElementSibling!.textContent = 'off'
