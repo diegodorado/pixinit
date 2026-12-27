@@ -1,5 +1,6 @@
 // A button and the menu it opens, to pick one of a few looks: the one under the pointer is shown for
 // a moment, clicking keeps it. The palettes (palette-menu.ts), and the picture's dither and size.
+import { menuKeys } from './menu-keys.ts'
 import { escapeHtml as esc } from './util.ts'
 
 export interface HoverMenuItem {
@@ -95,6 +96,7 @@ export function mountHoverMenu(anchor: HTMLElement, title: string, host: HoverMe
     host.preview(id)
   })
   menu.addEventListener('mouseleave', endPreview)
+  menuKeys(menu, 'li')
   menu.addEventListener('click', (e) => {
     const id = at(e)
     if (id === undefined) return

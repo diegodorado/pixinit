@@ -25,7 +25,8 @@ export function mountPaletteMenu(anchor: HTMLElement, title: string, host: Palet
   /** The palettes as the menu shows them. */
   let shown: PaletteGroup[] = []
   const kept = () => findPalette(shown, host.kept())
-  const menu = mountHoverMenu(anchor, title, {
+  anchor.classList.add('palettePick')
+  const menu = mountHoverMenu(anchor, `${title} (P)`, {
     button: () => `${dots(kept().colors)} <span class="label">${esc(kept().name)}</span>`,
     groups: () =>
       shown.map((g) => ({

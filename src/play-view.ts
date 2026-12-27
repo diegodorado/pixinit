@@ -1,12 +1,14 @@
 // The Game Boy view (experimental): a game played knitted in the yarns of the pattern on the canvas,
 // lightest shade in the lightest yarn, every pixel kept: stitches are taller than wide, so a pixel
 // is `aspect` stitches across (3 per 2 pixels at 1.5) and a row a row. The last distinct frames are
-// kept (a still screen is one): pause, step back through them, crop on sliders (the part kept, shown as large as it goes; playing
-// shows it all), and add the frame to the library at the resolution shown.
+// kept (a still screen is one): pause, step back through them, crop (by the wheel, playing too, or on sliders; the part kept
+// is shown as large as it goes), and add the frame to the library at the resolution shown.
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
 import { deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover } from './gb-roms.ts'
+import { mountHoverMenu } from './hover-menu.ts'
+import { arrowTo, reveal } from './menu-keys.ts'
 import { mountPaletteMenu } from './palette-menu.ts'
 import { byLightness, catalogSets, findPalette, namedPalettes, type Palette, type PaletteGroup } from './palettes.ts'
 import { hexToOklch } from './color.ts'
@@ -38,18 +40,21 @@ const RES_KEY = 'pixinit.play.res'
 const SOUND_KEY = 'pixinit.play.sound'
 
 /**
- * How the screen is shown: its pixels as they are, or knitted with every pixel (`aspect` stitches
- * across per pixel), at the Game Boy's own 160 x 144 (a stitch a pixel: taller than the screen, as
- * stitches are), or at half of every pixel.
+ * How many stitches the screen is knitted in. Exact: 3 across and 2 rows for every pixel, square at a
+ * stitch ratio of 1.5 (only there). Every: a row a pixel, `aspect` stitches across. Half: half of
+ * that. Original: a stitch a pixel (taller than the screen, as stitches are).
  */
-type Res = 'pixels' | 'every' | 'original' | 'half'
-const RESES: Res[] = ['pixels', 'every', 'original', 'half']
-const RES_INFO: Record<Res, string> = {
-  pixels: 'The screen as it is: square pixels, not knitted',
-  every: 'Knitted, every pixel: 3 stitches across for 2 pixels',
-  original: "Knitted at the Game Boy's own resolution: a stitch a pixel, a row a row (taller than the screen)",
-  half: 'Knitted coarse: half the stitches of every pixel',
+type Res = 'exact' | 'every' | 'half' | 'original'
+const RESES: Res[] = ['exact', 'every', 'half', 'original']
+const EXACT = { across: 3, down: 2 }
+const RES_INFO: Record<Res, { name: string; hint: string }> = {
+  exact: { name: 'Exact', hint: 'Every pixel the same: 3 stitches across, 2 rows' },
+  every: { name: 'Fine', hint: 'A row a pixel, as wide as the screen' },
+  half: { name: 'Coarse', hint: 'Half the stitches of Fine' },
+  original: { name: 'Tall', hint: 'A stitch a pixel: taller than the screen' },
 }
+/** The pointer still for this long over a game playing: hidden. */
+const IDLE_MS = 500
 
 const KEYS: Record<string, Button> = {
   ArrowUp: 'up',
@@ -89,7 +94,6 @@ export function createPlayView(host: PlayViewHost) {
   const keysPane = modal.querySelector<HTMLElement>('#playKeys')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
-  const pixelsCanvas = modal.querySelector<HTMLCanvasElement>('#playPixels')!
   const resEl = modal.querySelector<HTMLElement>('#playRes')!
   const stitchEl = modal.querySelector<HTMLElement>('#playStitch')!
   mountStitchMenu(stitchEl)
@@ -147,7 +151,12 @@ export function createPlayView(host: PlayViewHost) {
   }
   /** The palette under the pointer in the menu, instead of the one kept. */
   let previewed: Palette | null = null
-  let res: Res = RESES.find((r) => r === localStorage.getItem(RES_KEY)) ?? 'every'
+  /** Exact is only square at its own stitch ratio. */
+  const reses = () => RESES.filter((r) => r !== 'exact' || Math.abs(aspect - EXACT.across / EXACT.down) < 1e-6)
+  /** The one kept; Fine, if none is or it isn't for this stitch ratio. */
+  const keptRes = (): Res => reses().find((r) => r === localStorage.getItem(RES_KEY)) ?? 'every'
+  /** The resolution shown: the one kept, or one only looked at in the menu. */
+  let res = keptRes()
   let sound = localStorage.getItem(SOUND_KEY) !== 'off'
 
   /** The shades' yarns: the palette's (your yarns: the canvas pattern's), the lightest for the lightest. */
@@ -195,6 +204,27 @@ export function createPlayView(host: PlayViewHost) {
     },
   )
 
+  const showRes = (r: Res) => {
+    res = r
+    // the crop onto its grid
+    setFine(fine)
+  }
+  const resLabel = (r: Res) => {
+    const w = stitchesAcross(r)
+    return `${RES_INFO[r].name} <span class="dim">${w}×${rowsAt(WHOLE, w, r)}</span>`
+  }
+  const resMenu = mountHoverMenu(resEl, 'How many stitches the screen is knitted in', {
+    button: () => `<span class="label">${resLabel(keptRes())}</span>`,
+    groups: () => [{ items: reses().map((r) => ({ id: r, html: resLabel(r), hint: RES_INFO[r].hint })) }],
+    kept: keptRes,
+    opening: () => toggleKeys(false),
+    preview: (id) => showRes(id as Res),
+    keep: (id) => {
+      localStorage.setItem(RES_KEY, id)
+      showRes(id as Res)
+    },
+  })
+
   /** `c` of a frame as `w` x `h` stitches, as an image in the yarns. */
   const imageOf = (shades: Uint8Array, c: Crop, w: number, h: number) => {
     const cells = sampleFrame(shades, SCREEN_W, c, w, h)
@@ -206,29 +236,23 @@ export function createPlayView(host: PlayViewHost) {
 
   const shown = () => (frames.length ? (paused ? frames[at] : frames[frames.length - 1]) : null)
 
-  /** Stitches across the whole screen is knitted in, at a resolution (`pixels`: every pixel). */
+  /** Stitches across the whole screen is knitted in, at a resolution. */
   const stitchesAcross = (r: Res) => {
+    if (r === 'exact') return SCREEN_W * EXACT.across
+    if (r === 'original') return SCREEN_W
     const every = losslessWidth(SCREEN_W, aspect)
-    return r === 'original' ? SCREEN_W : r === 'half' ? Math.round(every / 2) : every
+    return r === 'half' ? Math.round(every / 2) : every
   }
 
-  /** Rows for `c` at `w` stitches across: the screen's shape, or (the original) a row per row. */
+  /** Rows for `c` at `w` stitches across: the screen's shape, or (Tall) a row a pixel. */
   const rowsAt = (c: Crop, w: number, r: Res) => (r === 'original' ? rowsPixelForPixel(c, w) : rowsFor(c, w, aspect))
-
-  /** What a capture keeps: the resolution shown (the pixels as they are: every pixel). */
-  const capRes = (): Res => (res === 'pixels' ? 'every' : res)
 
   /**
    * The grid a crop keeps to at a resolution, in screen pixels: a stitch of the whole screen at
    * it, so a cropped stitch is the same stitch as uncropped (at 240×144 a stitch is 2/3 of a
-   * pixel wide). Pixels: whole pixels that are also whole stitches at the capture's resolution.
+   * pixel wide).
    */
   const gridOf = (r: Res): { x: number; y: number } => {
-    if (r === 'pixels') {
-      const g = gridOf(capRes())
-      const whole = (s: number) => [1, 2, 3, 4, 5, 6].find((k) => Math.abs(k / s - Math.round(k / s)) < 1e-6) ?? 1
-      return { x: whole(g.x), y: whole(g.y) }
-    }
     const w = stitchesAcross(r)
     return { x: SCREEN_W / w, y: SCREEN_H / rowsAt(WHOLE, w, r) }
   }
@@ -239,12 +263,11 @@ export function createPlayView(host: PlayViewHost) {
     return { w: Math.max(1, Math.round(c.w / g.x)), h: Math.max(1, Math.round(c.h / g.y)) }
   }
 
-  /** What the stage shows: paused on a game, the crop (kept for the next pause); playing, all of it. */
-  const shownCrop = () => (paused && picker.hidden ? crop : WHOLE)
+  /** What the stage shows of a game, playing or paused: the crop. */
+  const shownCrop = () => (picker.hidden ? crop : WHOLE)
 
-  /** `c`'s shape on the stage, in stitch widths (pixels: square pixels). */
+  /** `c`'s shape on the stage, in stitch widths. */
   const shapeOf = (c: Crop) => {
-    if (res === 'pixels') return { w: c.w, h: c.h }
     const { w, h } = sizeAt(c, res)
     return { w, h: h * aspect }
   }
@@ -263,26 +286,10 @@ export function createPlayView(host: PlayViewHost) {
     const box = { x: (W - shape.w * fit) / 2, y: (H - shape.h * fit) / 2, w: shape.w * fit, h: shape.h * fit }
     shownBox = box
     stage.classList.toggle('playing', !paused && !!gb && picker.hidden)
-    stage.classList.toggle('cropping', paused && picker.hidden)
-    pixelsCanvas.hidden = res !== 'pixels'
-    canvas.hidden = res === 'pixels'
-    if (res === 'pixels') {
-      if (pixelsCanvas.width !== c.w || pixelsCanvas.height !== c.h) {
-        pixelsCanvas.width = c.w
-        pixelsCanvas.height = c.h
-      }
-      pixelsCanvas.getContext('2d')!.putImageData(imageOf(frame, c, c.w, c.h).image, 0, 0)
-      Object.assign(pixelsCanvas.style, {
-        left: `${box.x}px`,
-        top: `${box.y}px`,
-        width: `${box.w}px`,
-        height: `${box.h}px`,
-      })
-    } else {
-      knit ??= new KnitRenderer(canvas)
-      const { w, h } = sizeAt(c, res)
-      knit.draw(imageOf(frame, c, w, h).image, W, H, box)
-    }
+    stage.classList.toggle('cropping', !!gb && picker.hidden)
+    knit ??= new KnitRenderer(canvas)
+    const { w, h } = sizeAt(c, res)
+    knit.draw(imageOf(frame, c, w, h).image, W, H, box)
     if (paused) showCapture()
   }
 
@@ -290,7 +297,7 @@ export function createPlayView(host: PlayViewHost) {
 
   /** What adding would keep, and why the needles would not take it, if they would not. */
   const capture = () => {
-    const { w, h } = sizeAt(crop, capRes())
+    const { w, h } = sizeAt(crop, res)
     const why =
       w > MAX_WIDTH
         ? `over the ${MAX_WIDTH} needles: crop narrower, or knit it coarser`
@@ -312,16 +319,12 @@ export function createPlayView(host: PlayViewHost) {
   /** The screen pixels left at the least, across and down. */
   const MIN_CROP = 8
 
-  /**
-   * The grid at the resolution shown: its cells across and down, the fewest a crop keeps, and the
-   * sliders' unit in screen pixels (a stitch; Pixels: a pixel, moving a cell at a time).
-   */
+  /** The grid at the resolution shown (a cell is a stitch): its cells across and down, the fewest a crop keeps. */
   const cells = () => {
     const g = gridOf(res)
-    const u = res === 'pixels' ? { x: 1, y: 1 } : g
     const across = Math.round(SCREEN_W / g.x)
     const down = Math.round(SCREEN_H / g.y)
-    return { g, u, across, down, minX: Math.ceil(MIN_CROP / g.x - 1e-6), minY: Math.ceil(MIN_CROP / g.y - 1e-6) }
+    return { g, across, down, minX: Math.ceil(MIN_CROP / g.x - 1e-6), minY: Math.ceil(MIN_CROP / g.y - 1e-6) }
   }
 
   /** What's trimmed off each side, in cells of the grid. */
@@ -343,14 +346,13 @@ export function createPlayView(host: PlayViewHost) {
     return { x: t.left * g.x, y: t.top * g.y, w: (across - t.left - t.right) * g.x, h: (down - t.top - t.bottom) * g.y }
   }
 
-  /** Trim `n` slider units off a side (to the nearest cell), leaving at least the least between it and the opposite one. */
+  /** Trim `n` cells off a side, leaving at least the least between it and the opposite one. */
   const setTrim = (side: Side, n: number) => {
     const t = trims()
-    const { g, u, across, down, minX, minY } = cells()
+    const { across, down, minX, minY } = cells()
     const wide = side === 'left' || side === 'right'
     const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
-    const perCell = wide ? g.x / u.x : g.y / u.y
-    t[side] = clamp(Math.round((Number(n) || 0) / perCell), 0, (wide ? across - minX : down - minY) - other)
+    t[side] = clamp(Math.round(Number(n) || 0), 0, (wide ? across - minX : down - minY) - other)
     crop = fromTrims(t)
     fine = { ...crop }
     showCrop()
@@ -362,23 +364,20 @@ export function createPlayView(host: PlayViewHost) {
     return !t.top && !t.left && !t.right && !t.bottom
   }
 
-  /** The sliders, and how much of the screen is kept (in what's shown: stitches, or pixels). */
+  /** The sliders, and how much of the screen is kept (in stitches). */
   const showCrop = () => {
-    const { g, u, across, down, minX, minY } = cells()
-    const kept = { w: Math.round(crop.w / u.x), h: Math.round(crop.h / u.y) }
-    cropSize.textContent = isWhole()
-      ? 'the whole screen'
-      : `${kept.w} × ${kept.h} ${res === 'pixels' ? 'pixels' : 'stitches'}`
+    const { across, down, minX, minY } = cells()
+    const kept = sizeAt(crop, res)
+    cropSize.textContent = isWhole() ? 'the whole screen' : `${kept.w} × ${kept.h} stitches`
     const t = trims()
     for (const el of cropPane.querySelectorAll<HTMLInputElement>('input[data-side]')) {
       const side = el.dataset.side as Side
       const wide = side === 'left' || side === 'right'
       const other = { top: t.bottom, bottom: t.top, left: t.right, right: t.left }[side]
-      const perCell = Math.round(wide ? g.x / u.x : g.y / u.y)
       el.min = '0'
-      el.step = String(perCell)
-      el.max = String(((wide ? across - minX : down - minY) - other) * perCell)
-      if (document.activeElement !== el || el.type === 'range') el.value = String(t[side] * perCell)
+      el.step = '1'
+      el.max = String((wide ? across - minX : down - minY) - other)
+      if (document.activeElement !== el || el.type === 'range') el.value = String(t[side])
     }
   }
 
@@ -418,12 +417,12 @@ export function createPlayView(host: PlayViewHost) {
     }
   }
 
-  // paused: the wheel or a pinch crops closer or wider about the pixel under the pointer (as a zoom:
+  // playing or paused: the wheel or a pinch crops closer or wider about the pixel under the pointer (as a zoom:
   // the part kept is shown as large as it goes), a drag moves the crop, a double click: all of it
   stage.addEventListener(
     'wheel',
     (e) => {
-      if (!paused || !picker.hidden || !gb) return
+      if (!picker.hidden || !gb) return
       e.preventDefault()
       const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1)
       const k = Math.exp(delta * 0.002)
@@ -438,7 +437,7 @@ export function createPlayView(host: PlayViewHost) {
     { passive: false },
   )
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !paused || !picker.hidden || !gb) return
+    if (e.button !== 0 || !picker.hidden || !gb) return
     e.preventDefault()
     const from = { ...fine }
     const per = { x: fine.w / shownBox.w, y: fine.h / shownBox.h }
@@ -457,7 +456,19 @@ export function createPlayView(host: PlayViewHost) {
     stage.addEventListener('pointercancel', end, { once: true })
   })
   stage.addEventListener('dblclick', () => {
-    if (paused && picker.hidden && gb) wholeCrop()
+    if (picker.hidden && gb) wholeCrop()
+  })
+
+  // playing, a pointer left still is out of the way; moved, it's back
+  let idleTimer = 0
+  const wakePointer = () => {
+    stage.classList.remove('idle')
+    clearTimeout(idleTimer)
+    idleTimer = window.setTimeout(() => stage.classList.add('idle'), IDLE_MS)
+  }
+  stage.addEventListener('pointermove', (e) => {
+    // not the moves a browser makes up when what's under the pointer changes
+    if (e.movementX || e.movementY) wakePointer()
   })
 
   /** A frame of the game: kept, unless the screen is as it was. */
@@ -475,21 +486,14 @@ export function createPlayView(host: PlayViewHost) {
   const showState = () => {
     // over the games, the bar has only what matters there: the palette (the covers are in it)
     const game = !!gb && picker.hidden
-    closeBtn.title = game ? 'Back to the games (Esc)' : 'Back (Esc)'
-    // the stitch: only knitted (not over the games, not showing the pixels as they are)
-    stitchEl.hidden = !game || res === 'pixels'
-    for (const el of [titleEl, resEl, soundBtn, keysBtn.parentElement!, fullBtn, pauseBtn]) el.hidden = !game
+    closeBtn.title = game ? `Back to the games${paused ? '' : ' (Esc)'}` : 'Back (Esc)'
+    for (const el of [titleEl, resEl, stitchEl, soundBtn, keysBtn.parentElement!, fullBtn, pauseBtn]) el.hidden = !game
     titleEl.textContent = title
-    resEl.innerHTML = RESES.map((r) => {
-      const w = stitchesAcross(r)
-      const label = r === 'pixels' ? 'Pixels' : `${w}×${rowsAt(WHOLE, w, r)}`
-      return `<button data-res="${r}"${r === res ? ' class="selected"' : ''} title="${esc(RES_INFO[r])}">${label}</button>`
-    }).join('')
     soundBtn.innerHTML = sound ? '<i class="las la-volume-up"></i>' : '<i class="las la-volume-mute"></i>'
     soundBtn.classList.toggle('off', !sound)
     pauseBtn.innerHTML = paused ? '<i class="las la-play"></i> Play' : '<i class="las la-pause"></i> Capture'
     pauseBtn.title = paused
-      ? 'Play on (Space)'
+      ? 'Play on (Space or Esc)'
       : 'Pause to capture the frame: crop it, size it, add it to the library (Space)'
     pauseBtn.disabled = !gb || !picker.hidden
     dialog.classList.toggle('paused', paused || !picker.hidden || !gb)
@@ -526,6 +530,7 @@ export function createPlayView(host: PlayViewHost) {
       audio?.resume()
     }
     releaseAll()
+    wakePointer()
     showState()
     draw()
   }
@@ -583,9 +588,39 @@ export function createPlayView(host: PlayViewHost) {
     return p
   }
 
+  /** The game lit on the grid, by its card's key: the last one played, or gone to with the arrows or the pointer. */
+  let current = GAMES[0].id
+  const cards = () => [...gamesEl.querySelectorAll<HTMLElement>('.game')]
+  const lightGame = (scroll = false) => {
+    const all = cards()
+    const i = all.findIndex((c) => c.dataset.key === current)
+    all.forEach((c, k) => c.classList.toggle('active', k === i))
+    if (scroll && i >= 0) reveal(all, i, picker)
+  }
+  gamesEl.addEventListener('mousemove', (e) => {
+    const key = (e.target as HTMLElement).closest<HTMLElement>('.game')?.dataset.key
+    // moved, not scrolled under a still pointer
+    if (!key || key === current || !(e.movementX || e.movementY)) return
+    current = key
+    lightGame()
+  })
+  /** The arrows go over the games, Enter plays the one lit. */
+  const pickerKey = (e: KeyboardEvent) => {
+    const all = cards()
+    const at = all.findIndex((c) => c.dataset.key === current)
+    if (e.key.startsWith('Arrow')) {
+      e.preventDefault()
+      current = all[arrowTo(all, at, e.key)].dataset.key!
+      lightGame(true)
+    } else if (e.key === 'Enter' && !e.repeat && !(e.target as HTMLElement).closest('a, button')) {
+      e.preventDefault()
+      all[at]?.querySelector<HTMLElement>('button.play')?.click()
+    }
+  }
+
   /** The cards: the cover in your yarns, what the game is, its credits, license and source. */
   const renderPicker = () => {
-    gamesEl.innerHTML = `<div class="game own">
+    gamesEl.innerHTML = `<div class="game own" data-key="own">
         <button class="play" data-own title="A Game Boy game of your own: .gb or .gbc">
           <span class="pic"><i class="las la-folder-open"></i></span>
           <b>Your own game</b>
@@ -593,7 +628,7 @@ export function createPlayView(host: PlayViewHost) {
         </button>
       </div>`
     gamesEl.innerHTML += GAMES.map(
-      (g) => `<div class="game bundled">
+      (g) => `<div class="game bundled" data-key="${esc(g.id)}">
         <button class="play" data-id="${esc(g.id)}" title="Play ${esc(g.title)}">
           <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
           <b>${esc(g.title)}</b>
@@ -607,6 +642,7 @@ export function createPlayView(host: PlayViewHost) {
       const shades = await coverOf(GAMES[i]).catch(() => null)
       if (shades) paintCover(c, shades)
     })
+    lightGame(true)
     renderYours()
   }
 
@@ -643,7 +679,7 @@ export function createPlayView(host: PlayViewHost) {
       'afterend',
       roms
         .map(
-          (r) => `<div class="game yours" data-rom="${r.id}">
+          (r) => `<div class="game yours" data-rom="${r.id}" data-key="${r.id}">
         <button class="play" data-saved="${r.id}" title="Play ${esc(r.title)}">
           <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
           <b>${esc(r.title)}</b>
@@ -660,6 +696,7 @@ export function createPlayView(host: PlayViewHost) {
       if (r.cover) yourCovers.set(r.id, r.cover)
       if (c && r.cover) paintCover(c, r.cover)
     }
+    lightGame(true)
   }
 
   /** The game of your own playing: its last frame becomes its cover. */
@@ -749,12 +786,15 @@ export function createPlayView(host: PlayViewHost) {
       gb.muted = !sound
       title = from instanceof File ? romTitle(new Uint8Array(rom)) || from.name.replace(/\.[^.]*$/, '') : from.title
       own = 'data' in from ? from : null
+      if (!(from instanceof File)) current = from.id
       // a file of your own started: kept, to play again from the list (a game kept once)
       if (from instanceof File) {
         const t = title
         saveRom(rom.slice(0), t).then(
           (r) => {
-            if (ticket === loads) own = r
+            if (ticket !== loads) return
+            own = r
+            current = r.id
           },
           () => {},
         )
@@ -769,6 +809,7 @@ export function createPlayView(host: PlayViewHost) {
       releaseAll()
       audio.resume()
       lastTime = 0
+      wakePointer()
       note('')
     } catch (e) {
       // not a game: the one that was playing has ended too
@@ -848,8 +889,7 @@ export function createPlayView(host: PlayViewHost) {
       toggleKeys(false)
       return
     }
-    // over the games, the keys are the page's (Enter and Space press a card)
-    if (!picker.hidden) return
+    if (!picker.hidden) return pickerKey(e)
     // the crop's sliders and numbers keep their keys
     if ((e.target as HTMLElement).closest('#playCapture input')) return
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
@@ -893,15 +933,6 @@ export function createPlayView(host: PlayViewHost) {
   // keys let go while away
   window.addEventListener('blur', releaseAll)
 
-  resEl.addEventListener('click', (e) => {
-    const r = (e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.res as Res | undefined
-    if (!r) return
-    res = r
-    localStorage.setItem(RES_KEY, res)
-    showState()
-    // the crop onto the new resolution's grid
-    setFine(fine)
-  })
   const toggleSound = () => {
     sound = !sound
     localStorage.setItem(SOUND_KEY, sound ? 'on' : 'off')
@@ -950,6 +981,8 @@ export function createPlayView(host: PlayViewHost) {
     modal.hidden = false
     readYarns()
     paletteMenu.refresh()
+    res = keptRes()
+    resMenu.refresh()
     showCrop()
     showGames()
     lastTime = 0
@@ -962,6 +995,12 @@ export function createPlayView(host: PlayViewHost) {
     else close()
   }
 
+  /** Escape: capturing, the game plays on; otherwise a level back. */
+  const onEscape = () => {
+    if (paused && picker.hidden) setPaused(false)
+    else back()
+  }
+
   /** The browser went Back from the game: the games (Forward to it finds it ended: them, still). */
   const historyMoved = () => {
     if (!modal.hidden && picker.hidden && !inGameStep()) showGames()
@@ -972,6 +1011,8 @@ export function createPlayView(host: PlayViewHost) {
     quit()
     if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
     paletteMenu.close()
+    resMenu.close()
+    clearTimeout(idleTimer)
     toggleKeys(false)
     cancelAnimationFrame(raf)
     modal.hidden = true
@@ -983,6 +1024,9 @@ export function createPlayView(host: PlayViewHost) {
     if (modal.hidden) return
     readYarns()
     paletteMenu.refresh()
+    resMenu.refresh()
+    // another stitch ratio: Exact may come or go, and the crop's grid changes
+    showRes(keptRes())
     if (!picker.hidden) renderPicker()
     draw()
   }
@@ -990,7 +1034,7 @@ export function createPlayView(host: PlayViewHost) {
   return {
     open,
     close,
-    back,
+    onEscape,
     historyMoved,
     yarnsChanged,
     get isOpen() {

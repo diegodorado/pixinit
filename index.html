@@ -89,7 +89,7 @@
       <button class="palette" id="paletteBtn1" data-tooltip="Drag: reorder · right click or long press: change color"></button>
       <button class="palette" id="paletteBtn2" data-tooltip="Drag: reorder · right click or long press: change color"></button>
       <button class="palette" id="paletteBtn3" data-tooltip="Drag: reorder · right click or long press: change color"></button>
-      <button id="pencilBtn" class="tool first" data-tooltip="Pencil (P)"><i class="las la-pencil-alt"></i></button>
+      <button id="pencilBtn" class="tool first" data-tooltip="Pencil (B)"><i class="las la-pencil-alt"></i></button>
       <button id="fillBtn" class="tool" data-tooltip="Fill (F)"><i class="las la-fill-drip"></i></button>
       <button id="brushSizeBtn" class="brushSizeBtn" data-tooltip="Pencil size ([ and ])"></button>
       <div id="brushMenu" class="brushMenu" hidden></div>
@@ -158,7 +158,7 @@
               <button data-mirror="mirror">Mirror</button>
             </div>
           </div>
-          <div id="previewModes" class="choices previewModes" title="What the preview shows · hold P to peek at the picture">
+          <div id="previewModes" class="choices previewModes" title="What the preview shows">
             <div class="toggle" data-on="knit">
               <button data-mode="picture" title="The image after the transform and the preprocess · drag to pan, scroll to zoom">Image</button>
               <button data-mode="knit" title="The stitches, knitted">Knitted</button>
@@ -166,6 +166,8 @@
           </div>
           <!-- what it is knitted in: its own colors, yarns of the catalog, a palette (src/palette-menu.ts) -->
           <div id="importPalette"></div>
+          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <div id="importStitch"></div>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
         <!-- no picture yet: where from -->
@@ -226,6 +228,8 @@
           <h2 id="yarnsTitle">Yarns</h2>
           <span id="yarnsCount" class="count"></span>
           <span class="spacer"></span>
+          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <div id="yarnsStitch"></div>
         </header>
         <div class="yarnsBody">
           <section class="yarnsMain">
@@ -343,20 +347,21 @@
               <h3>Here</h3>
               <dl>
                 <dt>Space</dt><dd>Pause to capture, play on</dd>
-                <dt>Wheel</dt><dd>Paused: crop closer or wider, at the pointer (or pinch; drag moves it, double click: all)</dd>
+                <dt>Wheel</dt><dd>Crop closer or wider, at the pointer (or pinch; drag moves it, double click: all)</dd>
                 <dt>← →</dt><dd>Paused: a frame back and on (Shift: ten)</dd>
                 <dt>Enter</dt><dd>Paused: add to the library</dd>
                 <dt>M</dt><dd>Sound on and off</dd>
                 <dt>F</dt><dd>Full screen</dd>
-                <dt>Esc</dt><dd>Quit, back to the games</dd>
+                <dt>S P</dt><dd>Stitch, palette</dd>
+                <dt>Esc</dt><dd>Paused: play on. Playing: quit, back to the games</dd>
               </dl>
               <p class="note">A gamepad works too: its buttons as a Game Boy's, its top button pauses.</p>
             </div>
           </div>
           <span id="playNote" class="playNote" role="status"></span>
           <span class="spacer"></span>
-          <!-- how many stitches the screen is knitted in, or its pixels as they are -->
-          <span id="playRes" class="choices" title="How the screen is shown"></span>
+          <!-- how many stitches the screen is knitted in -->
+          <div id="playRes"></div>
           <!-- what the 4 shades are knitted in: your yarns, or a palette (src/palette-menu.ts) -->
           <div id="playPalette"></div>
           <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
@@ -366,7 +371,6 @@
         <div class="playBody">
           <div class="playStage">
             <canvas id="playCanvas"></canvas>
-            <canvas id="playPixels" class="pixels" width="160" height="144" hidden></canvas>
             <!-- the games that come with pixinit (src/gb-games.ts), each with its credits and license -->
             <div id="playPicker" class="playPicker" hidden>
               <p class="lead">Pick a game to play it knitted, in your yarns or a palette (above). Crop to the part you want, pause, step back through the last frames, and add the frame to the library as a pattern. Games you open yourself are kept here, in this browser.</p>
@@ -375,7 +379,7 @@
             </div>
           </div>
           <!-- paused on a game: the crop (pixels off each side; the part kept is shown as large as it
-               goes, while paused: playing shows it all), what would be kept at the resolution shown, and Add -->
+               goes), what would be kept at the resolution shown, and Add -->
           <aside id="playCapture" class="playCapture" hidden>
             <h3>Capture</h3>
             <div class="section">Crop: <span id="playCropSize"></span></div>

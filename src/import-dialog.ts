@@ -369,12 +369,9 @@ export function createImportDialog(app: ImportHost) {
     showMode()
   }
 
-  /** P held: the picture, whatever the mode, until it's let go. */
-  let peeking = false
-
   /** The preview mode's buttons and canvas. */
   const showMode = () => {
-    const picture = (mode === 'picture' || peeking) && !indexed
+    const picture = mode === 'picture' && !indexed
     const side = picture || introHold ? 'picture' : 'knit'
     for (const b of previewModes.querySelectorAll<HTMLElement>('[data-mode]'))
       b.classList.toggle('selected', b.dataset.mode === side)
@@ -392,7 +389,7 @@ export function createImportDialog(app: ImportHost) {
     const held = app.held
     if (!held) return
     showMode()
-    if (mode === 'knit' && !peeking) {
+    if (mode === 'knit') {
       paintKnitPreview()
       // fading in: the picture over it follows (a camera frame, a resized window)
       paintOriginal()
@@ -919,23 +916,6 @@ export function createImportDialog(app: ImportHost) {
     if (introCut && side === 'knit') return
     switchMode(side && side !== mode ? side : mode === 'knit' ? 'picture' : 'knit')
   })
-  // hold P to peek at the picture (not while typing in a number)
-  const setPeek = (on: boolean) => {
-    if (on === peeking || indexed || importModal.hidden) return
-    // a peek is instant, to compare
-    endMorph()
-    peeking = on
-    renderImportPreview()
-  }
-  window.addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyP' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
-    if ((e.target as HTMLElement).closest('input, textarea, select')) return
-    setPeek(true)
-  })
-  window.addEventListener('keyup', (e) => {
-    if (e.code === 'KeyP') setPeek(false)
-  })
-  window.addEventListener('blur', () => setPeek(false))
   // the fade is a show: a click, a touch or a key ends it
   importModal.addEventListener('pointerdown', () => {
     introCut = !originalPreview.hidden

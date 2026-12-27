@@ -1,8 +1,16 @@
 // The thread picker: a grid of every yarn, floating right of the rail, beside the slot's swatch.
 // Hovering a color previews it (swapping with the slot that uses it, if any), clicking keeps it.
 // Adding and changing yarns is in the yarns view (yarns-page.ts), opened from the bar.
+import { menuKeys } from './menu-keys.ts'
 import { pickThread, sortByHue } from './pattern.ts'
 import { $ } from './util.ts'
+
+/** The swatches' side, and their columns when they all fit. */
+const SWATCH = 48
+const COLUMNS = 4
+/** Kept free at the window's edges, and for a scrollbar. */
+const EDGE = 12
+const SCROLLBAR = 16
 
 /** What the picker reads and changes of the app. */
 export interface PickerHost {
@@ -48,7 +56,23 @@ export function createThreadPicker(app: PickerHost) {
     paletteBtns.forEach((btn, i) => btn.classList.toggle('open', i === slot))
     renderSwatches()
     updateThreadPicker()
+    place()
+    threadSwatches.querySelector('.selected')?.scrollIntoView({ block: 'nearest' })
   }
+
+  /** As many columns as it takes to fit the window under the swatch; no room for more: it scrolls. */
+  const place = () => {
+    if (threadPicker.hidden) return
+    const n = threadSwatches.children.length
+    const { left, top } = threadPicker.getBoundingClientRect()
+    const rows = Math.max(1, Math.floor((window.innerHeight - top - EDGE) / SWATCH))
+    const room = Math.max(1, Math.floor((window.innerWidth - left - EDGE - SCROLLBAR) / SWATCH))
+    const cols = Math.min(room, Math.max(COLUMNS, Math.ceil(n / rows)))
+    threadSwatches.style.gridTemplateColumns = `repeat(${cols}, ${SWATCH}px)`
+    threadPicker.style.maxHeight = `${rows * SWATCH}px`
+    threadPicker.style.overflowY = Math.ceil(n / cols) > rows ? 'scroll' : ''
+  }
+  window.addEventListener('resize', place)
 
   const closeThreadPicker = () => {
     if (threadPicker.hidden) return
@@ -80,6 +104,7 @@ export function createThreadPicker(app: PickerHost) {
     if (thread !== null) app.setPreview(pickThread(app.threads, app.paletteIndex, thread))
   })
   threadSwatches.addEventListener('mouseleave', () => app.setPreview(null))
+  menuKeys(threadPicker, '.swatch')
 
   return {
     open: openThreadPicker,

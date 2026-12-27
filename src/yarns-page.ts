@@ -12,6 +12,7 @@
 import { ask } from './ask.ts'
 import { type Hsv, hexToRgb, hexToHsv, hsvToHex } from './color.ts'
 import { KnitRenderer } from './knit-render.ts'
+import { arrowTo, reveal } from './menu-keys.ts'
 import { DEFAULT_ASPECT, DEFAULT_CATALOG, normalizeColor, sortByHue } from './pattern.ts'
 import { $, clamp } from './util.ts'
 
@@ -256,6 +257,9 @@ export function createYarnsPage(app: YarnsHost) {
   let order: number[] = []
   const tileOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('.yarnTile')
   const usedTiles = () => [...used.querySelectorAll<HTMLElement>('.yarnTile')]
+  const allTiles = () => [...usedTiles(), ...list.querySelectorAll<HTMLElement>('.yarnTile')]
+  /** The tile selected, among all of them: where the arrows go from. */
+  let cursor = -1
   /** The tiles in `order`, each numbered by where it would be, sliding there from where it was. */
   const showOrder = () => {
     const tiles = usedTiles()
@@ -282,8 +286,7 @@ export function createYarnsPage(app: YarnsHost) {
     changed = false
     clash = null
     hsv = hexToHsv(color)
-    for (const t of [...usedTiles(), ...list.querySelectorAll<HTMLElement>('.yarnTile')])
-      t.classList.toggle('selected', t.dataset.yarn === color)
+    for (const t of allTiles()) t.classList.toggle('selected', t.dataset.yarn === color)
     renderForm()
   }
 
@@ -356,8 +359,23 @@ export function createYarnsPage(app: YarnsHost) {
   for (const tiles of [used, list])
     tiles.addEventListener('click', (e) => {
       const yarn = (e.target as HTMLElement).closest<HTMLElement>('[data-yarn]')?.dataset.yarn
-      if (yarn) select(yarn)
+      if (!yarn) return
+      cursor = allTiles().indexOf(tileOf(e)!)
+      select(yarn)
     })
+  // the arrows go over the tiles, the pattern's and then the catalog's
+  document.addEventListener('keydown', (e) => {
+    if (modal.hidden || dragging || e.defaultPrevented || !e.key.startsWith('Arrow')) return
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('.modal.ask:not([hidden])')) return
+    if ((e.target as HTMLElement).matches('input, textarea, select')) return
+    e.preventDefault()
+    const tiles = allTiles()
+    // the yarn may be on the pattern and in the catalog: the tile it was selected at
+    const from = tiles[cursor]?.dataset.yarn === selected ? cursor : tiles.findIndex((t) => t.dataset.yarn === selected)
+    cursor = arrowTo(tiles, from, e.key)
+    select(tiles[cursor].dataset.yarn!)
+    reveal(allTiles(), cursor, list.parentElement!)
+  })
   dragArea(svArea, (x, y) => {
     hsv = { ...hsv, s: x, v: 1 - y }
     fromHsv()

@@ -12,6 +12,7 @@ import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
 import { type Held, imageChanged, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
 import { createCamera } from './camera.ts'
+import { closeMenus, menuKeys } from './menu-keys.ts'
 import { mountStitchMenu } from './stitch-menu.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
@@ -1779,6 +1780,9 @@ const init = () => {
     setBrushSize(Number(b.dataset.size))
     toggleBrushMenu(false)
   })
+  menuKeys(exportMenu, 'li')
+  menuKeys(backupMenu, 'li')
+  menuKeys(brushMenu, 'button')
   updateColorsUI()
   // the default: a new pattern (nothing is replaced unasked)
   importDoneBtn.addEventListener('click', () => finishImport())
@@ -1820,7 +1824,7 @@ const init = () => {
     }
     if (playView.isOpen) {
       // held down, it goes back once
-      if (!e.repeat) playView.back()
+      if (!e.repeat) playView.onEscape()
       return
     }
     if (yarnsPage.isOpen) {
@@ -1882,6 +1886,8 @@ const init = () => {
   importViewBtn.addEventListener('click', () => setView('picture'))
   mountStitchMenu($('homeStitch'))
   mountStitchMenu($('drawStitch'))
+  mountStitchMenu($('yarnsStitch'))
+  mountStitchMenu($('importStitch'))
   // where the picture comes from: the header's File | Camera, or the empty view's two choices
   importDialog.el.addEventListener('click', (e) => {
     const source = (e.target as HTMLElement).closest<HTMLElement>('[data-source]')?.dataset.source
@@ -1926,9 +1932,26 @@ const init = () => {
   window.addEventListener('hashchange', openPastedLink)
   paletteBtns.forEach(setupPaletteButton)
 
+  /** S and P, in every view that has them: the stitch panel and the palettes, open or closed. */
+  const toggleLook = (e: KeyboardEvent) => {
+    const pick = { KeyS: '.stitchPick', KeyP: '.palettePick' }[e.code]
+    if (!pick || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || asking() || splash.isOpen) return false
+    if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return false
+    const bar = view === 'draw' ? $('appBar') : document.querySelector('.modal.view:not([hidden]) .viewBar')
+    const button = bar?.querySelector<HTMLElement>(`${pick} > button`)
+    if (!button?.getClientRects().length) return false
+    e.preventDefault()
+    if (e.repeat) return true
+    const open = button.classList.contains('open')
+    closeMenus()
+    if (!open) button.click()
+    return true
+  }
+
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
+      if (toggleLook(e)) return
       if (e.target instanceof HTMLInputElement) return
       // the game has the keys
       if (view === 'play') return
@@ -1965,8 +1988,15 @@ const init = () => {
         return
       }
       const digit = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code)
-      if (digit !== -1 && digit < colors) changePaletteIndex(digit)
-      else if (e.code === 'KeyP') setTool('pencil')
+      if (digit !== -1 && digit < colors) {
+        // Shift: its yarns to pick from (again: closed)
+        if (!e.shiftKey) changePaletteIndex(digit)
+        else if (paletteBtns[digit].classList.contains('open')) closeThreadPicker()
+        else {
+          closeMenus()
+          chooseYarn(digit)
+        }
+      } else if (e.code === 'KeyB') setTool('pencil')
       else if (e.code === 'KeyF') setTool('fill')
       else if (e.code === 'BracketLeft') stepBrushSize(-1)
       else if (e.code === 'BracketRight') stepBrushSize(1)

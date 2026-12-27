@@ -12,6 +12,12 @@ body
   &::-webkit-scrollbar
     width: 0
 
+// whatever a button looks like, it's pressed the same
+button
+  cursor: pointer
+  &:disabled
+    cursor: default
+
 $bar-height: 48px
 $rail-width: 64px
 
@@ -35,24 +41,10 @@ $rail-width: 64px
     margin: 0 16px 0 0
     font-size: 18px
     font-weight: normal
-  // back home, at the very left
-  button.back
-    width: 36px
-    height: 36px
-    padding: 0
-    margin-left: -8px
-    border-color: transparent
-    background: none
-    color: #fafafa
-    font-size: 20px
-    justify-content: center
-    &:hover
-      border-color: #fafafa
-      background: none
-    // at the window's edge: its tooltip starts at the button instead of centered under it
-    &[data-tooltip]:hover::before
-      left: 0
-      transform: none
+  // at the window's edge: its tooltip starts at the button instead of centered under it
+  button.back[data-tooltip]:hover::before
+    left: 0
+    transform: none
   .sep
     flex: none
     width: 1px
@@ -100,12 +92,8 @@ $rail-width: 64px
     .dim
       font-size: 14px
       opacity: 0.7
-    &:hover
+    &:hover, &.open
       background: #333
-    &.open
-      background: #fafafa
-      color: #111
-      border-color: #fafafa
     &.primary
       background: #fafafa
       color: #111
@@ -246,7 +234,7 @@ $rail-width: 64px
       // a group of its own (the library backup)
       &.group
         border-top: 4px solid #333
-      &:hover
+      &:hover, &.active
         background: #333
       &[aria-disabled=true]
         opacity: 0.4
@@ -333,6 +321,8 @@ $rail-width: 64px
       width: 48px
       font-size: 18px
       font-family: inherit
+      &.active
+        background: #333
       &.selected
         background: #fafafa
         color: #111
@@ -368,7 +358,6 @@ $rail-width: 64px
       display: none
     #threadSwatches
       display: grid
-      grid-template-columns: repeat(4, 48px)
     .swatch
       flex: none
       &.selected
@@ -449,22 +438,24 @@ $rail-width: 64px
     flex: none
     display: flex
     align-items: center
-    gap: 10px
+    gap: 8px
     height: $bar-height
+    box-sizing: border-box
     padding: 0 12px 0 18px
     border-bottom: 1px solid #333
     white-space: nowrap
     h2
-      margin: 0 8px 0 0
-    // back to the pattern, at the very left
-    button.back
-      width: 36px
-      padding: 0
-      margin-left: -8px
-      border-color: transparent
-      font-size: 20px
-      &:hover
-        border-color: #fafafa
+      margin: 0 16px 0 0
+      font-size: 18px
+    // its buttons, and the ones with a menu under them: as in the app bar (.appBar button.act)
+    > button, > div > button
+      display: flex
+      align-items: center
+      justify-content: center
+      gap: 8px
+      border-color: #555
+      i:not(.caret)
+        font-size: 20px
     button
       height: 32px
     .spacer
@@ -490,7 +481,8 @@ $rail-width: 64px
       position: relative
       display: grid
       grid-template-columns: 1fr 1fr
-      height: 30px
+      height: 32px
+      box-sizing: border-box
       padding: 2px
       border: 1px solid #555
       border-radius: 16px
@@ -1334,6 +1326,7 @@ $rail-width: 64px
     grid-template-columns: repeat(auto-fill, 128px)
     gap: 12px
   button.yarnTile
+    scroll-margin: 12px
     height: auto
     padding: 0
     display: flex
@@ -1708,6 +1701,23 @@ $rail-width: 64px
         text-overflow: ellipsis
         white-space: nowrap
 
+// a bar's back arrow, at the very left: one for the app bar and the views'
+.appBar button.back, .modal .viewBar button.back
+  display: flex
+  align-items: center
+  justify-content: center
+  width: 36px
+  height: 32px
+  padding: 0
+  margin-left: -8px
+  border: 1px solid transparent
+  background: none
+  color: #fafafa
+  font-size: 20px
+  &:hover
+    border-color: #fafafa
+    background: none
+
 // a pattern's name, renamed in place (name-field.ts): text until clicked
 input.nameField
   flex: 0 1 auto
@@ -1746,13 +1756,6 @@ input.nameField
       color: #38ee88
       overflow: hidden
       text-overflow: ellipsis
-    .choices
-      display: flex
-      gap: 4px
-      button
-        height: 28px
-        padding: 0 8px
-        border-color: #555
   .playBody
     flex: 1
     min-height: 0
@@ -1762,11 +1765,11 @@ input.nameField
     flex: 1
     min-width: 0
     overflow: hidden
-    // playing: no pointer over the game; paused: the crop is dragged
-    &.playing > canvas
-      cursor: none
+    // the crop is dragged; playing, no pointer once it's still
     &.cropping
       cursor: grab
+    &.playing.idle:not(.panning)
+      cursor: none
     &.panning
       cursor: grabbing
     > canvas
@@ -1871,8 +1874,11 @@ input.nameField
       border: 1px solid #333
       font-size: 13px
       line-height: 1.4
-      &:hover
-        border-color: #777
+      scroll-margin: 18px
+      // the one lit: the arrows' and the pointer's
+      &.active
+        border-color: #fafafa
+        outline: 1px solid #fafafa
       button.play
         display: flex
         flex-direction: column
@@ -1932,6 +1938,9 @@ input.nameField
     gap: 8px
     &.open
       background: #333
+  .dim
+    font-size: 14px
+    opacity: 0.7
   .hoverMenu
     position: absolute
     top: calc(100% + 8px)
@@ -1965,7 +1974,7 @@ input.nameField
       white-space: nowrap
       font-size: 15px
       cursor: pointer
-      &:hover
+      &:hover, &.active
         background: #333
       &.selected
         background: #fafafa
@@ -1981,16 +1990,8 @@ input.nameField
   .playNote
     flex-shrink: 2
 
-// the screen's pixels as they are (the Pixels resolution)
+// its bar's icons
 .modal .dialog.play
-  .playStage > canvas.pixels
-    position: absolute
-    inset: auto
-    image-rendering: pixelated
-    &[hidden]
-      display: none
-  .playStage > canvas[hidden]
-    display: none
   #playSoundBtn
     width: 36px
     padding: 0
@@ -2148,12 +2149,6 @@ input.nameField
       cursor: pointer
       &:hover
         text-decoration: underline
-  .act
-    display: flex
-    align-items: center
-    gap: 6px
-    i
-      font-size: 18px
 
 // home's side: Share, with its menu opening upward
 .modal .dialog.library .libSide
@@ -2192,7 +2187,7 @@ input.nameField
         border-top: 1px solid #333
       &.group
         border-top: 4px solid #333
-      &:hover
+      &:hover, &.active
         background: #333
       &[aria-disabled=true]
         opacity: 0.4
@@ -2237,7 +2232,7 @@ input.nameField
       cursor: pointer
       & + li
         border-top: 1px solid #333
-      &:hover
+      &:hover, &.active
         background: #333
       &[aria-disabled=true]
         opacity: 0.4
@@ -2310,7 +2305,7 @@ input.nameField
 .modal .dialog.import .pictureStart
   display: none
 .modal .dialog.import.empty
-  .importBody, #previewModes, #pictureSource, #mirrorModes, #importPalette
+  .importBody, #previewModes, #pictureSource, #mirrorModes, #importPalette, #importStitch
     display: none
   .pictureStart
     flex: 1
@@ -2412,6 +2407,13 @@ input.nameField
       &:disabled
         opacity: 0.35
         cursor: default
+  // the row the keys change
+  .presets.active, .params li.active
+    outline: 1px solid #fafafa
+    outline-offset: 4px
+  .params li.active
+    background: #333
+    outline-offset: 0
   .params
     margin: 0
     padding: 0
