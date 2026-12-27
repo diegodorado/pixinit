@@ -17,6 +17,10 @@ button
   cursor: pointer
   &:disabled
     cursor: default
+// never the browser's (blue) focus ring on what's pressed or dragged, anywhere
+button, summary, select, a, input[type=range], input[type=checkbox]
+  &:focus, &:focus-visible
+    outline: none
 
 $bar-height: 48px
 $rail-width: 64px
@@ -1498,10 +1502,6 @@ $rail-width: 64px
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6)
   pointer-events: none
 
-
-// no browser focus ring on the views' buttons (as in the bar): a key pressed after a click showed it
-.modal button:focus, .modal button:focus-visible
-  outline: none
 
 // the machine's last message, in its view's bar
 .viewBar .machineMsg
