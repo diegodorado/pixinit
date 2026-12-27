@@ -147,7 +147,7 @@
           <!-- where the picture comes from: a file, or the camera -->
           <div id="pictureSource" class="choices pictureSource">
             <div class="toggle" data-on="file">
-              <button data-source="file" title="Pick an image file (or drop one here)"><i class="las la-file-image"></i> File</button>
+              <button data-source="file" title="Pick an image or a movie (or drop one here)"><i class="las la-file-image"></i> File</button>
               <button data-source="camera" title="Your camera, live"><i class="las la-camera"></i> Camera</button>
             </div>
           </div>
@@ -180,7 +180,15 @@
               <!-- the camera's timer counting down -->
               <span id="cameraCount" class="cameraCount" hidden></span>
             </figure>
-            <p class="sampleNote">Drop your own picture anywhere</p>
+            <!-- a movie's timeline (src/movie.ts) -->
+            <div id="movieBar" class="movieBar" hidden>
+              <button id="moviePlayBtn"><i class="las la-pause"></i></button>
+              <button id="movieBackBtn" title="A frame back (←, with Shift a second)" aria-label="A frame back"><i class="las la-step-backward"></i></button>
+              <button id="movieNextBtn" title="A frame on (→, with Shift a second)" aria-label="A frame on"><i class="las la-step-forward"></i></button>
+              <input id="movieRange" type="range" min="0" max="1" step="any" aria-label="Where in the movie" />
+              <span id="movieTime" class="time"></span>
+            </div>
+            <p class="sampleNote">Drop your own picture or movie anywhere</p>
           </div>
           <div class="importSide">
           <div class="controls">
@@ -276,7 +284,7 @@
           <button id="newBtn" class="act" title="A new pattern, to draw"><i class="las la-pencil-alt"></i> Draw</button>
           <!-- Import and Machine open full-page views; each one's back button (on the left) comes back here -->
           <button id="importViewBtn" class="act" title="A picture into stitches: from a file or your camera"><i class="las la-image"></i> Picture</button>
-          <input id="filepicker" type="file" accept="image/*" hidden />
+          <input id="filepicker" type="file" accept="image/*,video/*" hidden />
           <!-- experimental: a Game Boy game played knitted (src/play-view.ts) -->
           <button id="playBtn" class="act" title="Play a Game Boy game, knitted"><i class="las la-gamepad"></i> Play</button>
           <!-- the whole library as one file (library-file.ts), to keep or to move to another browser -->

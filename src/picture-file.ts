@@ -8,6 +8,10 @@ const SVG_SIDE = 1024
 export const isPicture = (file: { type: string; name: string }) =>
   file.type.startsWith('image/') || (!file.type && /\.(hei[cf]|avif|tiff?|webp|jxl)$/i.test(file.name))
 
+/** Whether a file is a movie, by its type or its name. */
+export const isMovie = (file: { type: string; name: string }) =>
+  file.type.startsWith('video/') || (!file.type && /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(file.name))
+
 /** Why a picture that didn't load may not have. */
 export const loadError = (name: string) =>
   /\.(hei[cf]|tiff?|jxl)$/i.test(name)

@@ -17,7 +17,8 @@ import { closeMenus, menuKeys } from './menu-keys.ts'
 import { mountStitchMenu } from './stitch-menu.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
-import { isPicture, loadError, pictureBlob } from './picture-file.ts'
+import { createMovie } from './movie.ts'
+import { isMovie, isPicture, loadError, pictureBlob } from './picture-file.ts'
 import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
 import { importLibrary, libraryFileName, libraryToJson } from './library-file.ts'
@@ -371,6 +372,7 @@ const importImage = (src: string, name: string, done?: () => void) => {
     beginImport()
     // a file: the camera goes off
     camera.stop()
+    movie.stop()
     updateCameraBar()
     // the canvas's pattern is kept until Done says whether the picture replaces it or is a new one
     importedImage = null
@@ -388,8 +390,9 @@ const importImage = (src: string, name: string, done?: () => void) => {
   img.src = src
 }
 
-/** Import a picture's file, picked or dropped. */
+/** Import a picture's file, or a movie's, picked or dropped. */
 const importFile = async (file: File) => {
+  if (isMovie(file)) return openMovie(file)
   const url = URL.createObjectURL(await pictureBlob(file))
   importImage(url, file.name, () => URL.revokeObjectURL(url))
 }
@@ -422,6 +425,127 @@ const camera = createCamera(() => {
   importDialog.pictureChanged(repalette)
 })
 
+// ---- a movie as the picture: played in a loop until paused on a frame (movie.ts) ----
+
+/** Paused, the person is looked for once no other frame was asked for in this long. */
+const MOVIE_DETECT_MS = 400
+/** Playing, the palette is held as the camera's, until the scene changes: this far, on average (0..255). */
+const SCENE_CHANGE = 30
+const SCENE_EVERY_MS = 500
+const SCENE_SIDE = 16
+const sceneContext = getContext(
+  Object.assign(document.createElement('canvas'), { width: SCENE_SIDE, height: SCENE_SIDE }),
+)
+/** The frame the palette was made from, tiny. */
+let scene: Uint8ClampedArray | null = null
+let sceneAt = 0
+let movieDetect: ReturnType<typeof setTimeout> | undefined
+
+/** Whether the frame is so unlike the palette's that it needs its own. */
+const sceneChanged = () => {
+  const now = performance.now()
+  if (scene && movie.playing && now - sceneAt < SCENE_EVERY_MS) return false
+  sceneContext.drawImage(movie.canvas, 0, 0, SCENE_SIDE, SCENE_SIDE)
+  const { data } = sceneContext.getImageData(0, 0, SCENE_SIDE, SCENE_SIDE)
+  const before = scene
+  if (
+    before &&
+    movie.playing &&
+    data.reduce((sum, v, i) => sum + Math.abs(v - before[i]), 0) < SCENE_CHANGE * SCENE_SIDE * SCENE_SIDE * 3
+  )
+    return false
+  scene = data
+  sceneAt = now
+  return true
+}
+
+const movieFrame = () => {
+  const held = importedImage
+  if (!held || held.image !== movie.canvas) return
+  imageChanged(movie.canvas)
+  // the person found was in another frame
+  held.detection = null
+  held.detectionNote = undefined
+  importDialog.pictureChanged(sceneChanged())
+  updateMovieTime()
+  clearTimeout(movieDetect)
+  if (!movie.playing) movieDetect = setTimeout(() => importDialog.detect(), MOVIE_DETECT_MS)
+}
+
+const movie = createMovie(movieFrame, () => {
+  // paused: the frame is worked on as a photo, in its own colors
+  if (!movie.playing) movieFrame()
+  updateCameraBar()
+})
+
+const movieBar = $('movieBar')
+const moviePlayBtn = $('moviePlayBtn')
+const movieRange = $<HTMLInputElement>('movieRange')
+const movieTime = $('movieTime')
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${(Math.floor((s % 60) * 10) / 10).toFixed(1).padStart(4, '0')}`
+const updateMovieTime = () => {
+  movieRange.max = `${movie.duration}`
+  movieRange.value = `${movie.time}`
+  movieTime.textContent = `${clock(movie.time)} / ${clock(movie.duration)}`
+}
+
+const updateMovieBar = () => {
+  movieBar.hidden = !movie.isOn
+  if (!movie.isOn) return
+  moviePlayBtn.querySelector('i')!.className = `las ${movie.playing ? 'la-pause' : 'la-play'}`
+  moviePlayBtn.title = movie.playing ? 'Pause on this frame, to adjust and add (Space)' : 'Play (Space)'
+  moviePlayBtn.ariaLabel = movie.playing ? 'Pause' : 'Play'
+  updateMovieTime()
+}
+
+const openMovie = async (file: File) => {
+  try {
+    if (!(await movie.open(file))) return
+  } catch {
+    showError(
+      `Could not play ${file.name}: it's damaged, or in a format this browser can't play (MP4 or WebM work best)`,
+    )
+    return
+  }
+  beginImport()
+  stopCountdown()
+  camera.stop()
+  importName = file.name.replace(/\.[^.]+$/, '') || null
+  scene = null
+  importedImage = {
+    image: movie.canvas,
+    colors: [],
+    crop: { ...NO_CROP },
+    view: { ...NO_VIEW },
+    pixelated: false,
+    settings: loadSettings(false),
+    detection: null,
+  }
+  imageChanged(movie.canvas)
+  importDialog.open(true)
+  importDialog.introduce()
+  movie.play()
+}
+
+/** Its keys: Space plays and pauses, the arrows go frame by frame (Shift: a second). */
+const movieKey = (e: KeyboardEvent) => {
+  if (view !== 'picture' || !movie.isOn || asking() || e.ctrlKey || e.metaKey || e.altKey) return false
+  const target = e.target as HTMLElement
+  if (e.code === 'Space') {
+    if (target.matches('input:not([type=range]), select, summary')) return false
+    if (!e.repeat) movie.playing ? movie.pause() : movie.play()
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    // the other sliders and the fields keep theirs
+    if (target !== movieRange && target.matches('input, select')) return false
+    const by = e.key === 'ArrowLeft' ? -1 : 1
+    if (e.shiftKey) movie.seek(movie.time + by)
+    else movie.step(by)
+  } else return false
+  e.preventDefault()
+  return true
+}
+
 const importDoneBtn = $<HTMLButtonElement>('importDoneBtn')
 const cameraBar = $('cameraBar')
 const cameraSnapBtn = $<HTMLButtonElement>('cameraSnapBtn')
@@ -453,8 +577,13 @@ const updateCameraBar = () => {
     b.classList.toggle('selected', b.dataset.source === source)
   // the camera live: every setting works on it; a still (Snap) is what's added
   const live = camera.isOn && camera.live
-  importDoneBtn.disabled = live
-  importDoneBtn.title = live ? 'Snap a frame first' : 'Add it to the library'
+  importDoneBtn.disabled = live || movie.playing
+  importDoneBtn.title = live
+    ? 'Snap a frame first'
+    : movie.playing
+      ? 'Pause on a frame first (Space)'
+      : 'Add it to the library'
+  updateMovieBar()
   cameraSnapBtn.querySelector('.label')!.textContent = camera.live ? 'Snap' : 'Retake'
   cameraSnapBtn.querySelector('i')!.className = `las ${camera.live ? 'la-camera' : 'la-redo-alt'}`
   cameraSnapBtn.title = camera.live
@@ -514,6 +643,7 @@ const openCamera = async (deviceId?: string) => {
   // another camera: the same import, a new picture
   if (!deviceId || importedImage?.image !== camera.canvas) {
     beginImport()
+    movie.stop()
     importName = 'Camera'
     importedImage = {
       image: camera.canvas,
@@ -1466,7 +1596,7 @@ const importDialog = createImportDialog({
     return importedImage
   },
   get live() {
-    return camera.isOn && camera.live
+    return (camera.isOn && camera.live) || movie.playing
   },
   opened: () => {
     if (view !== 'picture') setView('picture')
@@ -1478,9 +1608,11 @@ const importDialog = createImportDialog({
     }
   },
   closed: () => {
-    // done or cancelled: the camera goes off (the frame it left is the picture)
+    // done or cancelled: the camera goes off, and the movie (the frame it left is the picture)
     stopCountdown()
     camera.stop()
+    clearTimeout(movieDetect)
+    movie.stop()
     updateCameraBar()
     viewClosed('picture')
   },
@@ -1551,8 +1683,9 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   // set first: closing the old view reports back, and must not switch again
   view = next
   if (prev === 'picture' && importDialog.isOpen) {
-    // left for another view: the picture is kept as a new pattern (nothing is replaced unasked)
-    if (importDialog.indexed || (importedImage && !importedImage.sample)) finishImport()
+    // left for another view: the picture is kept as a new pattern (nothing is replaced unasked), but
+    // not a movie still playing: no frame was chosen
+    if (importDialog.indexed || (importedImage && !importedImage.sample && !movie.playing)) finishImport()
     else cancelImport()
   }
   if (prev === 'machine') machinePage.close()
@@ -1954,6 +2087,10 @@ const init = () => {
     updateCameraBar()
   })
   cameraPick.addEventListener('change', () => openCamera(cameraPick.value))
+  moviePlayBtn.addEventListener('click', () => (movie.playing ? movie.pause() : movie.play()))
+  $('movieBackBtn').addEventListener('click', () => movie.step(-1))
+  $('movieNextBtn').addEventListener('click', () => movie.step(1))
+  movieRange.addEventListener('input', () => movie.seek(Number(movieRange.value)))
   // an image dropped on the import view (or on the drawing) is imported
   for (const target of [importDialog.el, document.body]) {
     target.addEventListener('dragover', (e) => {
@@ -1965,8 +2102,8 @@ const init = () => {
     if (!file) return
     // whatever it is, the browser doesn't open it in place of the app
     e.preventDefault()
-    if (!isPicture(file)) {
-      showError(`${file.name} is not a picture`)
+    if (!isPicture(file) && !isMovie(file)) {
+      showError(`${file.name} is not a picture or a movie`)
       return
     }
     if (splash.isOpen) {
@@ -2003,7 +2140,7 @@ const init = () => {
   window.addEventListener(
     'keydown',
     (e: KeyboardEvent) => {
-      if (toggleLook(e)) return
+      if (toggleLook(e) || movieKey(e)) return
       if (e.target instanceof HTMLInputElement) return
       // the game has the keys
       if (view === 'play') return

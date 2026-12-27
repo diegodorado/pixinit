@@ -55,7 +55,7 @@ export interface ImportHost {
   readonly catalog: string[]
   /** The picture being imported. */
   readonly held: Held | null
-  /** The picture is the camera's, live. */
+  /** The picture is the camera's, live, or a movie playing. */
   readonly live: boolean
   /** The dialog opened (the app shows its view) or closed by itself (back to drawing). */
   opened(): void
@@ -434,7 +434,7 @@ export function createImportDialog(app: ImportHost) {
 
   /** The picture shown is at most this many pixels on its long side (redrawn as a slider moves). */
   const MAX_SHOWN = 1536
-  /** The camera live: every frame is another picture. */
+  /** The camera live, or a movie playing: every frame is another picture. */
   const MAX_SHOWN_LIVE = 640
 
   const switchMode = (next: typeof mode) => {
@@ -996,7 +996,7 @@ export function createImportDialog(app: ImportHost) {
     close: closeImportDialog,
     /** Redraw from the held picture; a new palette (and yarns) if `repalette`. */
     rerun: rerunPipeline,
-    /** The held picture changed (a camera frame): redraw; a new palette (and its yarns shown) if `repalette`. */
+    /** The held picture changed (a camera's or a movie's frame): redraw; a new palette (and its yarns shown) if `repalette`. */
     pictureChanged(repalette: boolean) {
       rerunPipeline(repalette)
       if (repalette && !importModal.hidden) updateStitchControls()

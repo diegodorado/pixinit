@@ -136,7 +136,7 @@ const pipelineCaches = new WeakMap<
   { key: string; raw: Uint8ClampedArray; mask: Float32Array | null; steps: StepCache }
 >()
 
-/** The image's pixels changed (a camera frame): the next run draws it again. */
+/** The image's pixels changed (a camera's or a movie's frame): the next run draws it again. */
 export const imageChanged = (image: HTMLImageElement | HTMLCanvasElement) => {
   const cached = pipelineCaches.get(image)
   if (cached) cached.key = ''
