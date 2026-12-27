@@ -1,5 +1,5 @@
 import { KnitRenderer } from './knit-render.ts'
-import { NO_VIEW } from './pipeline.ts'
+import { IMAGE_STEPS, NO_VIEW } from './pipeline.ts'
 import { History } from './history.ts'
 import './app.sass'
 import { Passap } from './machines/passap.ts'
@@ -10,6 +10,7 @@ import { $, clamp, getContext } from './util.ts'
 import { createImportDialog } from './import-dialog.ts'
 import { createSizePane, type Sized } from './size-pane.ts'
 import { createThreadPicker } from './thread-picker.ts'
+import sampleUrl from './sample.svg'
 import { type Held, imageChanged, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
 import { createCamera } from './camera.ts'
 import { closeMenus, menuKeys } from './menu-keys.ts'
@@ -301,6 +302,47 @@ const showPattern = () => {
   saveState()
 }
 
+/** An import is going on: the canvas before it is the last undo step, for Cancel. */
+let importing = false
+const beginImport = () => {
+  if (importing) return
+  // kept as it is: cancelling has nothing to keep
+  flushSave()
+  checkpoint()
+  importing = true
+}
+
+/** Nothing picked yet: a sample, with every setting working on it, instead of an empty view. */
+const SAMPLE_ZOOM = 3
+const sampleImage = new Image()
+sampleImage.src = sampleUrl
+const openSample = async () => {
+  importDialog.openEmpty()
+  try {
+    await sampleImage.decode()
+  } catch {
+    // no sample: the view still asks for a picture
+    return
+  }
+  // left, or a picture picked, while it loaded
+  if (view !== 'picture' || importing) return
+  beginImport()
+  // the logo is a third of the sample's side: all of it seen, in a pattern of any shape
+  importedImage = {
+    image: sampleImage,
+    colors: [],
+    crop: { ...NO_CROP },
+    view: { ...NO_VIEW, zoom: SAMPLE_ZOOM * Math.min(shapeRatio(), 1 / shapeRatio()) },
+    pixelated: false,
+    // its flat colors as they are: nothing to filter
+    settings: { ...loadSettings(false), off: [...IMAGE_STEPS] },
+    detection: null,
+    sample: true,
+  }
+  importDialog.open(true)
+  importDialog.introduce()
+}
+
 /**
  * Load an image and make it the pattern: a picture that already is one is shown as it is (with a
  * way to the importer), any other goes through the importer. Done adds it to the library as `name`
@@ -326,8 +368,7 @@ const importImage = (src: string, name: string, done?: () => void) => {
     importDialog.detect()
   }
   img.onload = () => {
-    // the first picture of this visit: the canvas before it, for Cancel
-    if (!importedImage) checkpoint()
+    beginImport()
     // a file: the camera goes off
     camera.stop()
     updateCameraBar()
@@ -402,7 +443,10 @@ const stopCountdown = () => {
 
 const updateCameraBar = () => {
   cameraBar.hidden = !camera.isOn
-  const source = camera.isOn ? 'camera' : 'file'
+  // the sample, or nothing yet: neither, and where from instead of Add
+  const picked = importDialog.indexed || (importedImage !== null && !importedImage.sample)
+  const source = camera.isOn ? 'camera' : picked ? 'file' : 'none'
+  importDialog.el.querySelector('.dialog')!.classList.toggle('sample', !picked)
   const toggle = $('pictureSource').querySelector<HTMLElement>('.toggle')!
   toggle.dataset.on = source
   for (const b of toggle.querySelectorAll<HTMLElement>('button'))
@@ -469,7 +513,7 @@ const openCamera = async (deviceId?: string) => {
   }
   // another camera: the same import, a new picture
   if (!deviceId || importedImage?.image !== camera.canvas) {
-    if (!importedImage) checkpoint()
+    beginImport()
     importName = 'Camera'
     importedImage = {
       image: camera.canvas,
@@ -540,9 +584,8 @@ const layoutCanvas = () => {
   panY = clamp(panY, -(room.height + h) / 2 + KEEP_IN_VIEW, (room.height + h) / 2 - KEEP_IN_VIEW)
   const x = Math.round(room.width / 2 + panX - w / 2)
   const y = Math.round(room.height / 2 + panY - h / 2)
-  // the wrapper's 1px border goes around the pattern
-  canvasWrapper.style.left = `${x - 1}px`
-  canvasWrapper.style.top = `${y - 1}px`
+  canvasWrapper.style.left = `${x}px`
+  canvasWrapper.style.top = `${y}px`
   canvasWrapper.style.width = `${w}px`
   canvasWrapper.style.height = `${h}px`
   knitRect = { x, y, w, h }
@@ -1422,8 +1465,12 @@ const importDialog = createImportDialog({
   get held() {
     return importedImage
   },
+  get live() {
+    return camera.isOn && camera.live
+  },
   opened: () => {
     if (view !== 'picture') setView('picture')
+    updateCameraBar()
     // started from the splash's photo: it stays until the import is up
     if (splash.isOpen) {
       splash.hide()
@@ -1503,17 +1550,18 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   if ((prev === 'library' || prev === 'draw') && next !== 'library' && next !== 'draw') returnTo = prev
   // set first: closing the old view reports back, and must not switch again
   view = next
-  if (prev === 'picture' && importedImage) {
+  if (prev === 'picture' && importDialog.isOpen) {
     // left for another view: the picture is kept as a new pattern (nothing is replaced unasked)
-    finishImport()
+    if (importDialog.indexed || (importedImage && !importedImage.sample)) finishImport()
+    else cancelImport()
   }
   if (prev === 'machine') machinePage.close()
   if (prev === 'library') libraryView.close()
   if (prev === 'yarns') yarnsPage.close()
   if (prev === 'play') playView.close()
   closeThreadPicker()
-  // no picture yet: it asks where from
-  if (next === 'picture' && !importDialog.isOpen) importedImage ? importDialog.open(false) : importDialog.openEmpty()
+  // no picture yet: the sample, and where to get one from
+  if (next === 'picture' && !importDialog.isOpen) importedImage ? importDialog.open(false) : openSample()
   if (next === 'machine') machinePage.open(machine)
   if (next === 'library') libraryView.open()
   if (next === 'yarns') yarnsPage.open(yarn)
@@ -1539,6 +1587,7 @@ const viewClosed = (id: ViewId) => {
  * named after the picture, in the yarns it was shown in.
  */
 const finishImport = () => {
+  importing = false
   // imported: home, on it
   returnTo = HOME
   setCurrent(null)
@@ -1555,12 +1604,15 @@ const finishImport = () => {
 
 /** Take back the import (or the change that opened the dialog). */
 const cancelImport = () => {
-  // nothing picked: nothing to take back
-  const picked = importedImage !== null
   importedImage = null
   importDialog.close()
-  const before = picked ? undoHistory.drop() : null
-  if (before) restore(before)
+  // back to the canvas before it, which is kept already
+  const before = importing ? undoHistory.drop() : null
+  importing = false
+  if (before) {
+    restore(before)
+    cancelSave()
+  }
   updateHistoryUI()
 }
 
@@ -1888,7 +1940,7 @@ const init = () => {
   mountStitchMenu($('drawStitch'))
   mountStitchMenu($('yarnsStitch'))
   mountStitchMenu($('importStitch'))
-  // where the picture comes from: the header's File | Camera, or the empty view's two choices
+  // where the picture comes from: the header's File | Camera, or the two buttons under the sample
   importDialog.el.addEventListener('click', (e) => {
     const source = (e.target as HTMLElement).closest<HTMLElement>('[data-source]')?.dataset.source
     if (source === 'file') filepicker.click()
@@ -1932,13 +1984,13 @@ const init = () => {
   window.addEventListener('hashchange', openPastedLink)
   paletteBtns.forEach(setupPaletteButton)
 
-  /** S and P, in every view that has them: the stitch panel and the palettes, open or closed. */
+  /** S and P, in every view that has them: the stitch panel and the palettes, open or closed; in Draw, R: the size. */
   const toggleLook = (e: KeyboardEvent) => {
-    const pick = { KeyS: '.stitchPick', KeyP: '.palettePick' }[e.code]
+    const pick = { KeyS: '.stitchPick > button', KeyP: '.palettePick > button', KeyR: '#sizeBtn' }[e.code]
     if (!pick || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || asking() || splash.isOpen) return false
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return false
     const bar = view === 'draw' ? $('appBar') : document.querySelector('.modal.view:not([hidden]) .viewBar')
-    const button = bar?.querySelector<HTMLElement>(`${pick} > button`)
+    const button = bar?.querySelector<HTMLElement>(pick)
     if (!button?.getClientRects().length) return false
     e.preventDefault()
     if (e.repeat) return true

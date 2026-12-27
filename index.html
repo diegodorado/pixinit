@@ -34,7 +34,7 @@
       <!-- the pattern's name, renamed in place (a new one: kept in the library once something is drawn) -->
       <input id="nameField" class="nameField" aria-label="Pattern name" />
       <div class="anchor">
-        <button id="sizeBtn" class="act sizeBtn" data-tooltip="Size, stitch ratio and crop"></button>
+        <button id="sizeBtn" class="act sizeBtn" data-tooltip="Size, stitch ratio and crop (R)"></button>
         <div id="sizePane" class="pane" hidden>
           <div id="sizePresets" class="presets"></div>
           <label class="field">
@@ -170,11 +170,6 @@
           <div id="importStitch"></div>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
-        <!-- no picture yet: where from -->
-        <div id="pictureStart" class="pictureStart">
-          <button data-source="file"><i class="las la-file-image"></i><b>Pick a file</b><span>An image or a photo, or drop one here</span></button>
-          <button data-source="camera"><i class="las la-camera"></i><b>Use the camera</b><span>Live, knitted; snap a still to keep</span></button>
-        </div>
         <div class="importBody">
           <div class="previewArea">
             <figure class="preview">
@@ -185,6 +180,7 @@
               <!-- the camera's timer counting down -->
               <span id="cameraCount" class="cameraCount" hidden></span>
             </figure>
+            <p class="sampleNote">Drop your own picture anywhere</p>
           </div>
           <div class="importSide">
           <div class="controls">
@@ -213,6 +209,11 @@
                 <button id="cameraTimerBtn" title="Snap 3 seconds after the button (or Space)"><i class="las la-stopwatch"></i> 3s</button>
               </div>
               <button id="importDoneBtn" class="primary">Add to library</button>
+              <!-- the sample shown: a picture of your own instead -->
+              <div class="pickSource">
+                <button data-source="file" class="primary"><i class="las la-file-image"></i> Choose a file</button>
+                <button data-source="camera"><i class="las la-camera"></i> Use camera</button>
+              </div>
             </div>
           </div>
         </div>

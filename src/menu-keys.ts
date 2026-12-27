@@ -121,3 +121,44 @@ window.addEventListener(
   },
   true,
 )
+
+/**
+ * The keys on a panel of settings while it's open (not `hidden`): up and down go over its `rows`,
+ * left and right change the one lit (`fine`: with Shift), Enter closes it. A field typed in keeps
+ * its own. Returns what lights a row (-1: none).
+ */
+export function rowKeys(
+  pane: HTMLElement,
+  rows: HTMLElement[],
+  change: (row: number, by: 1 | -1, fine: boolean) => void,
+  close: () => void,
+) {
+  const light = (row: number) => {
+    rows.forEach((r, i) => r.classList.toggle('active', i === row))
+    rows[row]?.scrollIntoView({ block: 'nearest' })
+  }
+  // the keys go on from the slider dragged
+  pane.addEventListener('input', (e) => light(rows.findIndex((r) => r.contains(e.target as Node))))
+  // caught first: the view under it has its own arrows and Enter
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (pane.hidden || !pane.getClientRects().length || e.ctrlKey || e.metaKey || e.altKey) return
+      if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return
+      const vertical = { ArrowUp: -1, ArrowDown: 1 }[e.key]
+      const sideways = ({ ArrowLeft: -1, ArrowRight: 1 } as const)[e.key as 'ArrowLeft' | 'ArrowRight']
+      if (!vertical && !sideways && e.key !== 'Enter') return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      const at = rows.findIndex((r) => r.classList.contains('active'))
+      if (e.key === 'Enter') close()
+      else if (vertical) light(at < 0 ? 0 : (at + vertical + rows.length) % rows.length)
+      else {
+        light(Math.max(0, at))
+        change(Math.max(0, at), sideways, e.shiftKey)
+      }
+    },
+    true,
+  )
+  return light
+}

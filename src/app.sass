@@ -145,7 +145,8 @@ $rail-width: 64px
     overflow-y: auto
     white-space: normal
     width: 280px
-    padding: 12px
+    // the rows go edge to edge
+    padding: 6px 0
     box-sizing: border-box
     background: #111
     border: 1px solid #fafafa
@@ -157,6 +158,7 @@ $rail-width: 64px
       align-items: center
       gap: 8px
       height: 40px
+      padding: 0 12px
       font-size: 16px
       line-height: normal
       border: none
@@ -181,7 +183,7 @@ $rail-width: 64px
     .presets
       display: flex
       gap: 4px
-      margin-bottom: 4px
+      padding: 6px 12px
       button
         flex: 1
         width: auto
@@ -192,9 +194,12 @@ $rail-width: 64px
         &.selected
           background: #fafafa
           color: #111
+    // the row the keys change
+    .presets.active, .field.active
+      background: #333
     .section
-      margin: 12px 0 4px
-      padding-top: 8px
+      margin: 6px 0 0
+      padding: 10px 12px 4px
       border-top: 1px solid #333
       font-size: 14px
       line-height: normal
@@ -536,7 +541,6 @@ $rail-width: 64px
   .importDone
     flex: none
     padding: 16px
-    border-top: 1px solid #333
     button
       height: 40px
     #importDoneBtn
@@ -732,7 +736,6 @@ $rail-width: 64px
     canvas
       display: block
       image-rendering: pixelated
-      border: 1px solid #333
       &[hidden]
         display: none
   #stepPreview, #importPreview
@@ -760,7 +763,12 @@ $rail-width: 64px
     gap: 8px
     height: 34px
     font-size: 15px
+    // one line: the name and its arrow whole, what's after gives way
+    .name
+      flex: none
+      white-space: nowrap
     .value
+      min-width: 0
       overflow: hidden
       white-space: nowrap
       text-overflow: ellipsis
@@ -930,8 +938,6 @@ $rail-width: 64px
     cursor: grabbing
 #canvasWrapper
   position: absolute
-  border: 1px solid #fafafa
-  box-sizing: content-box
 
 // zoom out, the zoom, zoom in, fit: the workspace's bottom-right corner
 .zoomBar
@@ -2301,36 +2307,36 @@ input.nameField
   i
     font-size: 16px
 
-// no picture yet: only the two ways to get one
-.modal .dialog.import .pictureStart
-  display: none
+// the sample loads
 .modal .dialog.import.empty
-  .importBody, #previewModes, #pictureSource, #mirrorModes, #importPalette, #importStitch
+  .importBody, #previewModes, #mirrorModes, #importPalette, #importStitch
     display: none
-  .pictureStart
-    flex: 1
-    display: flex
-    align-items: center
-    justify-content: center
-    gap: 32px
+
+// the sample shown: where to get a picture from, in place of Add; neither side of File | Camera
+.modal .dialog.import
+  .pickSource
+    display: grid
+    gap: 8px
     button
-      width: 300px
-      height: 240px
       display: flex
-      flex-direction: column
       align-items: center
       justify-content: center
-      gap: 10px
-      padding: 24px
-      text-align: center
+      gap: 8px
       i
-        font-size: 64px
-      b
         font-size: 20px
-        font-weight: normal
-      span
-        font-size: 15px
-        opacity: 0.75
+  .sampleNote
+    flex: none
+    margin: 0
+    font-size: 14px
+    opacity: 0.7
+  &:not(.sample)
+    .pickSource, .sampleNote
+      display: none
+  &.sample
+    #importDoneBtn
+      display: none
+    .pictureSource .toggle::before
+      opacity: 0
 
 // its switch slides along with it (MORPH_MS in src/import-dialog.ts)
 .modal .dialog.import .previewModes.paced .toggle
@@ -2353,7 +2359,6 @@ input.nameField
   position: absolute
   inset: 0
   margin: auto
-  border: 1px solid #333
   image-rendering: auto
   pointer-events: none
   opacity: 1
@@ -2376,7 +2381,8 @@ input.nameField
     right: 0
     z-index: 2000
     width: 360px
-    padding: 14px 16px
+    // the rows go edge to edge
+    padding: 6px 0
     box-sizing: border-box
     background: #111
     border: 1px solid #fafafa
@@ -2389,7 +2395,7 @@ input.nameField
     display: grid
     grid-template-columns: repeat(4, 1fr)
     gap: 6px
-    margin-bottom: 12px
+    padding: 8px 16px
     button
       height: 32px
       padding: 0
@@ -2409,11 +2415,7 @@ input.nameField
         cursor: default
   // the row the keys change
   .presets.active, .params li.active
-    outline: 1px solid #fafafa
-    outline-offset: 4px
-  .params li.active
     background: #333
-    outline-offset: 0
   .params
     margin: 0
     padding: 0
@@ -2423,6 +2425,7 @@ input.nameField
       align-items: center
       gap: 10px
       height: 32px
+      padding: 0 16px
     .name
       width: 90px
       flex: none

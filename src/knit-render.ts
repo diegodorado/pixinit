@@ -13,6 +13,7 @@ export interface StitchParams {
   blotches: number
   variation: number
   wobble: number
+  sheen: number
   brightness: number
 }
 const PARAM_NAMES: (keyof StitchParams)[] = [
@@ -23,6 +24,7 @@ const PARAM_NAMES: (keyof StitchParams)[] = [
   'blotches',
   'variation',
   'wobble',
+  'sheen',
   'brightness',
 ]
 
@@ -68,6 +70,13 @@ export const PARAM_INFO: Record<
     step: 0.01,
     hint: 'A perfect grid (0), or bent: rows sag, columns lean (1)',
   },
+  sheen: {
+    label: 'Sheen',
+    min: 0.3,
+    max: 0.7,
+    step: 0.01,
+    hint: 'Light on the fibers of black yarns: blacker (0.3), or more fibers seen (0.7)',
+  },
   brightness: { label: 'Brightness', min: 0.5, max: 1.6, step: 0.01, hint: 'Lighter or darker overall' },
 }
 
@@ -76,12 +85,32 @@ export const PRESETS = {
   classic: {
     label: 'Classic',
     hint: 'The first one: fibers and blotches across the fabric',
-    params: { round: 0, edges: 0, fibers: 0, grain: 0, blotches: 1, variation: 0, wobble: 0, brightness: 1 },
+    params: {
+      round: 0,
+      edges: 0,
+      fibers: 0,
+      grain: 0,
+      blotches: 1,
+      variation: 0,
+      wobble: 0,
+      sheen: 0.4,
+      brightness: 1,
+    },
   },
   wool: {
     label: 'Wool',
     hint: 'Fibers and grain in each stitch',
-    params: { round: 0, edges: 0, fibers: 1, grain: 1, blotches: 0, variation: 1, wobble: 0, brightness: 1 },
+    params: {
+      round: 0,
+      edges: 0,
+      fibers: 1,
+      grain: 1,
+      blotches: 0,
+      variation: 1,
+      wobble: 0,
+      sheen: 0.4,
+      brightness: 1,
+    },
   },
   round: {
     label: 'Round',
@@ -95,6 +124,7 @@ export const PRESETS = {
       blotches: 0,
       variation: 1,
       wobble: 0,
+      sheen: 0.4,
       brightness: 0.52 / 0.47,
     },
   },

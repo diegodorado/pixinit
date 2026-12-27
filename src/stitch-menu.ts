@@ -14,6 +14,7 @@ import {
   stitchChoice,
   stitchParams,
 } from './knit-render.ts'
+import { rowKeys } from './menu-keys.ts'
 
 const CHOICES: StitchChoice[] = [...(Object.keys(PRESETS) as StitchChoice[]), 'custom']
 const labelOf = (c: StitchChoice) => (c === 'custom' ? 'Custom' : PRESETS[c].label)
@@ -55,7 +56,6 @@ export function mountStitchMenu(anchor: HTMLElement) {
     }
   }
 
-  const light = (row: number) => rows.forEach((r, i) => r.classList.toggle('active', i === row))
   /** The lit row's next value to one side. */
   const change = (row: number, by: 1 | -1, fine: boolean) => {
     if (row === 0) {
@@ -71,6 +71,8 @@ export function mountStitchMenu(anchor: HTMLElement) {
     // on the slider's steps, without the additions' rounding
     setStitchParam(n, Number(v.toFixed(4)))
   }
+
+  const light = rowKeys(pane, rows, change, () => toggle(false))
 
   const toggle = (open = pane.hidden) => {
     pane.hidden = !open
@@ -102,30 +104,8 @@ export function mountStitchMenu(anchor: HTMLElement) {
   })
   pane.addEventListener('input', (e) => {
     const input = e.target as HTMLInputElement
-    // the keys go on from the slider dragged
-    light(rows.indexOf(input.closest('li')!))
     if (input.dataset.param) setStitchParam(input.dataset.param as keyof StitchParams, Number(input.value))
   })
-  // caught first: the view under it has its own arrows and Enter
-  window.addEventListener(
-    'keydown',
-    (e) => {
-      if (pane.hidden || !pane.getClientRects().length || e.ctrlKey || e.metaKey || e.altKey) return
-      const vertical = { ArrowUp: -1, ArrowDown: 1 }[e.key]
-      const sideways = ({ ArrowLeft: -1, ArrowRight: 1 } as const)[e.key as 'ArrowLeft' | 'ArrowRight']
-      if (!vertical && !sideways && e.key !== 'Enter') return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      const at = rows.findIndex((r) => r.classList.contains('active'))
-      if (e.key === 'Enter') toggle(false)
-      else if (vertical) light(at < 0 ? 0 : (at + vertical + rows.length) % rows.length)
-      else {
-        light(Math.max(0, at))
-        change(Math.max(0, at), sideways, e.shiftKey)
-      }
-    },
-    true,
-  )
   // a click elsewhere or Escape closes it (and only it: the view under it stays)
   document.addEventListener('click', () => {
     if (!pane.hidden) toggle(false)

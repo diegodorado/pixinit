@@ -10,7 +10,9 @@ import {
   type Indexed,
   needsDetection,
   pipelineCells,
+  drawView,
   pipelineImage,
+  sharpImage,
   saveSettings,
   sourceRect,
 } from './import-image.ts'
@@ -53,6 +55,8 @@ export interface ImportHost {
   readonly catalog: string[]
   /** The picture being imported. */
   readonly held: Held | null
+  /** The picture is the camera's, live. */
+  readonly live: boolean
   /** The dialog opened (the app shows its view) or closed by itself (back to drawing). */
   opened(): void
   closed(): void
@@ -202,9 +206,14 @@ export function createImportDialog(app: ImportHost) {
     image.data.set(rgba)
     getContext(stepPreview).putImageData(image, 0, 0)
     const knit = knitSize()
+    // a photo is sharp already; pixels stay pixels
+    stepPreview.style.imageRendering = app.held?.pixelated ? 'pixelated' : 'auto'
     stepPreview.style.width = `${(knit.w * W) / box.w}px`
     stepPreview.style.height = `${(knit.h * H) / box.h}px`
   }
+
+  /** Screen pixels per pixel of the work image, its `boxW` across shown as wide as the stitches. */
+  const screenScale = (boxW: number) => Math.max(1, (knitSize().w * (window.devicePixelRatio || 1)) / boxW)
 
   /** The stitches knitted, as on the drawing canvas (same shader), at the preview's size. */
   const importKnit = new KnitRenderer(importPreview)
@@ -249,16 +258,20 @@ export function createImportDialog(app: ImportHost) {
       return
     }
     if (!held) return
-    const { rgba, W, H, box } = pipelineImage(held, app, 'view')
-    const full = document.createElement('canvas')
-    full.width = W
-    full.height = H
-    const image = new ImageData(W, H)
-    image.data.set(rgba)
-    full.getContext('2d')!.putImageData(image, 0, 0)
-    originalPreview.width = box.w
-    originalPreview.height = box.h
-    getContext(originalPreview).drawImage(full, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h)
+    const { rgba, W, H, box, view } = pipelineImage(held, app, 'view')
+    if (held.pixelated) {
+      const image = new ImageData(W, H)
+      image.data.set(rgba)
+      originalPreview.width = W
+      originalPreview.height = H
+      getContext(originalPreview).putImageData(image, 0, 0)
+      return
+    }
+    // from the picture itself, at the screen's resolution
+    const k = screenScale(box.w)
+    originalPreview.width = Math.round(box.w * k)
+    originalPreview.height = Math.round(box.h * k)
+    drawView(getContext(originalPreview), held, view, k, box.x, box.y)
   }
 
   const endIntro = () => {
@@ -396,11 +409,20 @@ export function createImportDialog(app: ImportHost) {
       return
     }
     endIntro()
-    const { rgba, W, H, box } = pipelineImage(held, app)
-    if (held.pixelated) paintPicture(rgba, W, H, { x: 0, y: 0, w: W, h: H })
+    const worked = pipelineImage(held, app)
+    if (held.pixelated) paintPicture(worked.rgba, worked.W, worked.H, worked.box)
     else {
+      const k = Math.min(
+        screenScale(worked.box.w),
+        (app.live ? MAX_SHOWN_LIVE : MAX_SHOWN) / Math.max(worked.W, worked.H),
+      )
+      const { data, width: W, height: H } = sharpImage(held, worked, k)
+      const { x, y, w, h } = worked.box
+      const box = { x: x * k, y: y * k, w: w * k, h: h * k }
       // the picture as it is, with what the pattern's shape leaves out dimmed
-      paintPicture(rgba, W, H, box)
+      paintPicture(data, W, H, box)
+      // the sample is all background there
+      if (held.sample) return
       const context = getContext(stepPreview)
       context.fillStyle = 'rgba(0, 0, 0, 0.6)'
       context.fillRect(0, 0, W, box.y)
@@ -409,6 +431,11 @@ export function createImportDialog(app: ImportHost) {
       context.fillRect(box.x + box.w, box.y, W - box.x - box.w, box.h)
     }
   }
+
+  /** The picture shown is at most this many pixels on its long side (redrawn as a slider moves). */
+  const MAX_SHOWN = 1536
+  /** The camera live: every frame is another picture. */
+  const MAX_SHOWN_LIVE = 640
 
   const switchMode = (next: typeof mode) => {
     mode = next
@@ -765,7 +792,7 @@ export function createImportDialog(app: ImportHost) {
     introduce()
   }
 
-  /** No picture yet: the view asks where from (a file or the camera). */
+  /** Nothing to show yet (the sample loads). */
   const setEmpty = (empty: boolean) => importModal.querySelector('.dialog')!.classList.toggle('empty', empty)
 
   const openEmpty = () => {
@@ -931,7 +958,7 @@ export function createImportDialog(app: ImportHost) {
   }).observe(importPreview.parentElement!)
   setupStepDrag()
   // the picture shows the whole work image; the knitted stitches, the box of it that becomes the pattern
-  setupPreviewPan(stepPreview, () => stepPreview.width / stepPreview.clientWidth)
+  setupPreviewPan(stepPreview, (W) => W / stepPreview.clientWidth)
   setupPreviewPan(importPreview, (W, H) => {
     const box = app.held?.pixelated ? { w: W } : coverBox(W, H, app.width / (app.height * app.aspect))
     return box.w / importPreview.clientWidth

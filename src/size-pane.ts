@@ -1,12 +1,13 @@
 // The size pane: width, height, stitch ratio and crop, applied as they change. Everything is
 // computed from the pattern as it was when the pane opened, so going down and back up loses
 // nothing; closing it (its button, a press elsewhere, Escape, Enter) keeps the result as one undo
-// step.
+// step. The keys work it as the stitch panel: up and down go over the rows, left and right change one.
 //
 // Crop cuts the edges of what you see. While an imported image is held it frames the image
 // (percent of it, lossless, the result is redrawn at width x height); otherwise it trims stitches
 // 1:1, and a negative amount adds an empty margin. Trimming stitches changes the size.
 
+import { rowKeys } from './menu-keys.ts'
 import type { Held } from './import-image.ts'
 import { cropCells, type Crop, MAX_ASPECT, MAX_HEIGHT, MAX_WIDTH, MIN_ASPECT, MIN_SIZE, NO_CROP } from './pattern.ts'
 import { $, clamp } from './util.ts'
@@ -104,6 +105,25 @@ export function createSizePane<S>(app: SizeHost<S>) {
     SIDES.forEach((side, i) => (cropRanges[i].value = cropNumbers[i].value = `${paneCrop[side]}`))
   }
 
+  /** What an arrow changes, a stitch, a percent or a hundredth with Shift. */
+  const STEP = 5
+  const change = (row: number, by: 1 | -1, fine: boolean) => {
+    const d = by * (fine ? 1 : STEP)
+    if (row === 0) {
+      // the next square size, from the width
+      const next =
+        by > 0 ? SIZE_PRESETS.find((n) => n > app.width) : [...SIZE_PRESETS].reverse().find((n) => n < app.width)
+      if (next) previewSize(next, next)
+    } else if (row === 1) previewSize(app.width + d, app.height)
+    else if (row === 2) previewSize(app.width, app.height + d)
+    else if (row === 3) previewAspect(app.aspect + d / 100)
+    else previewCrop(SIDES[row - 4], paneCrop[SIDES[row - 4]] + d)
+    showSizeValues()
+  }
+  /** What the up and down keys go over: the presets, width, height, ratio, and the crop's sides. */
+  const rows = [sizePresets, ...[widthRange, heightRange, aspectRange, ...cropRanges].map((r) => r.closest('label')!)]
+  const light = rowKeys(sizePane, rows, change, () => closeKeeping())
+
   const openSizePane = () => {
     app.closeThreadPicker()
     sizeStart = {
@@ -119,6 +139,7 @@ export function createSizePane<S>(app: SizeHost<S>) {
     showSizeValues()
     // under its button (CSS), scrolling if the window is short
     sizePane.hidden = false
+    light(-1)
     sizeBtn.classList.add('open')
   }
 
@@ -207,7 +228,11 @@ export function createSizePane<S>(app: SizeHost<S>) {
   sizeBtn.addEventListener('click', (e) => {
     e.stopPropagation()
     if (sizeStart) closeKeeping()
-    else openSizePane()
+    else {
+      openSizePane()
+      // opened by its key: the arrows start at the presets
+      if (!e.detail) light(0)
+    }
   })
   sizePane.addEventListener('click', (e) => e.stopPropagation())
   // a press anywhere else closes it, like Escape (caught first: some buttons keep their clicks to themselves)

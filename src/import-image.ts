@@ -52,6 +52,8 @@ export interface Fit {
  * pipeline's knobs redraw it instead of resampling the cells (no detail lost).
  */
 export interface Held {
+  /** Shown until a picture is picked (sample.svg): never kept. */
+  sample?: boolean
   image: HTMLImageElement | HTMLCanvasElement
   /** The palette from the last pipeline run; kept when only the size or crop changes. */
   colors: ImageColors
@@ -171,6 +173,66 @@ export const pipelineImage = (held: Held, { width: w, height: h, aspect }: Fit, 
   const scale = held.pixelated ? 1 : STEP_SCALE
   const rgba = stopAfter === 'view' ? raw : processImage(raw, W, H, scale, held.settings, mask, stopAfter, cached.steps)
   return { rgba, W, H, box, mask, rect, view }
+}
+
+/** The picture alone (transformed, not filtered) on `ctx`, `k` times the work image's size, from its point (x, y). */
+export const drawView = (ctx: CanvasRenderingContext2D, held: Held, view: Affine, k: number, x = 0, y = 0) => {
+  const { width, height } = ctx.canvas
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  const [a, b, c, d, e, f] = view
+  ctx.setTransform(a * k, b * k, c * k, d * k, (e - x) * k, (f - y) * k)
+  ctx.drawImage(held.image, 0, 0)
+  ctx.resetTransform()
+}
+
+/** What the last picture looked at has finer than its work image (sharpImage). */
+let fineDetail: { raw: Uint8ClampedArray; mask: Float32Array | null; w: number; h: number; detail: Int16Array } | null =
+  null
+
+/**
+ * The image steps' result to be looked at, `k` times the work image's size: the work image is small
+ * (WORK_LONG_SIDE), so what the picture has finer than it, which the steps don't see, is added
+ * back. Not where the background was taken out.
+ */
+export const sharpImage = (held: Held, { rgba, W, H, mask, view }: ReturnType<typeof pipelineImage>, k: number) => {
+  const w = Math.round(W * k)
+  const h = Math.round(H * k)
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = getContext(canvas)
+  const small = document.createElement('canvas')
+  small.width = W
+  small.height = H
+  /** An image of the work size, grown smoothly. */
+  const grown = (data: Uint8ClampedArray) => {
+    const image = new ImageData(W, H)
+    image.data.set(data)
+    getContext(small).putImageData(image, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    ctx.drawImage(small, 0, 0, w, h)
+    return ctx.getImageData(0, 0, w, h)
+  }
+  // the same for every setting of the steps: only made again for another view
+  const { raw } = pipelineCaches.get(held.image)!
+  if (fineDetail?.raw !== raw || fineDetail.mask !== mask || fineDetail.w !== w || fineDetail.h !== h) {
+    const plain = grown(raw).data
+    const weight = mask && grown(maskToRgba(mask)).data
+    drawView(ctx, held, view, k)
+    const fine = ctx.getImageData(0, 0, w, h).data
+    const detail = new Int16Array(fine.length)
+    for (let i = 0; i < fine.length; i++)
+      if ((i & 3) !== 3) detail[i] = ((weight ? weight[i | 3] / 255 : 1) * (fine[i] - plain[i])) | 0
+    fineDetail = { raw, mask, w, h, detail }
+  }
+  const { detail } = fineDetail
+  const out = grown(rgba)
+  const { data } = out
+  for (let i = 0; i < data.length; i++) data[i] += detail[i]
+  return out
 }
 
 /** The box around a picture box's corners once mapped (turned by the view, it's no longer square). */
@@ -315,8 +377,11 @@ export const loadSettings = (pixelated: boolean): PipelineSettings => {
   return { ...defaults }
 }
 
-export const saveSettings = (held: Held) =>
-  localStorage.setItem(settingsKey(held.pixelated), JSON.stringify(held.settings))
+export const saveSettings = (held: Held) => {
+  // the sample has its own image steps on (none, to start): a photo's stay as they were
+  const settings = held.sample ? { ...held.settings, off: loadSettings(held.pixelated).off } : held.settings
+  localStorage.setItem(settingsKey(held.pixelated), JSON.stringify(settings))
+}
 
 /** Background needs the person (and the face, which weighs the palette). */
 export const needsDetection = (s: PipelineSettings) => isOn(s, 'background')

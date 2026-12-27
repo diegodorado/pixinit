@@ -35,6 +35,9 @@ uniform float u_variation;
 // the grid: 0 perfect, 1 bent (rows sag, columns lean)
 uniform float u_wobble;
 uniform float u_brightness;
+// light caught by the wool's own fibers, whatever its dye: seen on dark yarns. How much of it black
+// yarns keep (colored ones, navy or dark red, have it all)
+uniform float u_sheen;
 
 const mat2 m = mat2( 0.80,  0.60, -0.60,  0.80 );
 const float PI = 3.1415926535;
@@ -138,6 +141,9 @@ void main() {
     color *= mix(1.0, mix(0.55, 1.0, smoothstep(0.02, -0.12, edge)), u_edges);
   }
 
+  // the stitch's own light and shadow, before the wool's texture: 1 at its brightest
+  float lit = color.r / 1.65;
+
   // wool fibers, along each leg. Per stitch (u_fibers 1): in the stitch's own coordinates, from
   // a seed of the stitch and its color, so they change only when its color does. Across the
   // fabric (0): one noise for the whole pattern, as the first shader had
@@ -147,17 +153,37 @@ void main() {
   vec2 fiberDir = rotate(vec2(0.5, 10.0),a);
   float fabricFiber = u_fibers < 1.0 ? 0.8 + 0.6 * fbm( fiberDir*st ) : 0.0;
   float stitchFiber = u_fibers > 0.0 ? 0.8 + 0.6 * fbm( fiberDir*_st + offset ) : 0.0;
-  color *= mix(fabricFiber, stitchFiber, u_fibers);
+  // the texture gathered on its own, around 1
+  float wool = mix(fabricFiber, stitchFiber, u_fibers) / 1.1;
 
   // the grain: coarse across the fabric, or fine in each stitch (0.47 keeps the fine one's
   // average brightness at the coarse one's)
   float coarseGrain = u_grain < 1.0 ? 0.25 + 0.7 * fbm( st ) : 0.0;
   float fineGrain = u_grain > 0.0 ? 0.47 * (0.8 + 0.4 * fbm( _st * 3.0 + offset.yx )) : 0.0;
-  color *= mix(coarseGrain, fineGrain, u_grain);
-  color *= mix(1.0, 0.25 + 0.7 * fbm( st * 0.24 ), u_blotches);
-  color *= mix(1.0, 0.82 + 0.36 * fract(seed * 7.3), u_variation);
-  color *= u_brightness;
+  float grainLevel = mix(0.6, 0.47, u_grain);
+  wool *= mix(coarseGrain, fineGrain, u_grain) / grainLevel;
+  float patchLevel = mix(1.0, 0.6, u_blotches);
+  wool *= mix(1.0, 0.25 + 0.7 * fbm( st * 0.24 ), u_blotches) / patchLevel;
+  wool *= mix(1.0, 0.82 + 0.36 * fract(seed * 7.3), u_variation);
+  color *= 1.1 * grainLevel * patchLevel * wool * u_brightness;
 
-  gl_FragColor = pixel*vec4(color,1.0);
+  // the sheen: the texture times a dark color is next to nothing, so on dark yarns it's added as
+  // light too. The same texture, never turned over: what's lighter on a light yarn is lighter on a
+  // dark one, so a patch or a fiber goes on from one to the other. In the yarn's tint, mostly; the
+  // gaps between the stitches stay dark
+  // (tint: the yarn's color at full brightness, white for black)
+  float brightest = max(pixel.r, max(pixel.g, pixel.b));
+  vec3 tint = (pixel.rgb + 0.02) / (brightest + 0.02);
+  float dark = 1.0 - dot(pixel.rgb, vec3(0.299, 0.587, 0.114));
+  // (squared: no cutoff, which would leave holes with an edge)
+  float caught = min(0.42 * wool * wool, 1.2) * lit * sqrt(lit);
+  // how much of a color the yarn is: a nearly black one is hardly any, and its slight cast (a black
+  // picked from a photo) isn't to show in its fibers
+  float colored = smoothstep(0.05, 0.2, brightest);
+  vec3 sheen = mix(vec3(1.0), tint, 0.65 * colored) * caught * dark * dark * dark * 0.26 * u_brightness;
+  // less on black and nearly black yarns, so they still look black (navy keeps it all)
+  sheen *= mix(u_sheen, 1.0, colored);
+
+  gl_FragColor = vec4(pixel.rgb * color + sheen, pixel.a);
 
 }
