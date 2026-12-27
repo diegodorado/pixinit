@@ -18,6 +18,7 @@ import { mountStitchMenu } from './stitch-menu.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
 import { createMovie } from './movie.ts'
+import { createFullscreen } from './fullscreen.ts'
 import { isMovie, isPicture, loadError, pictureBlob } from './picture-file.ts'
 import { createSplash } from './splash.ts'
 import { Library } from './library.ts'
@@ -1613,6 +1614,7 @@ const importDialog = createImportDialog({
     camera.stop()
     clearTimeout(movieDetect)
     movie.stop()
+    pictureFull.leave()
     updateCameraBar()
     viewClosed('picture')
   },
@@ -1625,6 +1627,11 @@ const importDialog = createImportDialog({
   showError: (m) => showError(m),
   drawPattern: (context, t) => drawPattern(context, t),
 })
+
+/** The picture, the camera or the movie alone on the whole screen. */
+const pictureFull = createFullscreen(importDialog.el.querySelector<HTMLElement>('.dialog')!, 'pictureFullBtn', (m) =>
+  showError(m),
+)
 
 // ---- views: drawing, and full-page views over it, opened from the right toolbar ----
 
@@ -2047,6 +2054,7 @@ const init = () => {
       return
     }
     if (importDialog.isOpen) {
+      if (pictureFull.escaped()) return
       cancelImport()
       return
     }
@@ -2171,6 +2179,16 @@ const init = () => {
     'keydown',
     (e: KeyboardEvent) => {
       if (toggleLook(e) || movieKey(e)) return
+      if (
+        view === 'picture' &&
+        e.code === 'KeyF' &&
+        !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || asking()) &&
+        !(e.target as HTMLElement).matches('input:not([type=range]), select')
+      ) {
+        e.preventDefault()
+        pictureFull.toggle()
+        return
+      }
       if (e.target instanceof HTMLInputElement) return
       // the game has the keys
       if (view === 'play') return

@@ -2332,6 +2332,34 @@ input.nameField
     font-variant-numeric: tabular-nums
     opacity: 0.7
 
+// full screen (src/fullscreen.ts): the picture alone; a movie's timeline over it while the pointer moves
+.modal .dialog.import.full
+  width: 100vw
+  height: 100vh
+  max-width: none
+  max-height: none
+  border: none
+  background: #000
+  .viewBar, .importSide, .sampleNote
+    display: none
+  .previewArea
+    position: relative
+    padding: 0
+  .movieBar
+    position: absolute
+    left: 50%
+    bottom: 24px
+    transform: translateX(-50%)
+    width: calc(100% - 48px)
+    padding: 8px 12px
+    box-sizing: border-box
+    background: rgba(17, 17, 17, 0.85)
+  &.idle
+    &, *
+      cursor: none !important
+    .movieBar
+      visibility: hidden
+
 // the picture view: the source toggle's buttons with their icons
 .modal .dialog.import .pictureSource .toggle button
   display: flex
