@@ -33,12 +33,14 @@ export function mountHoverMenu(anchor: HTMLElement, title: string, host: HoverMe
   /** The one under the pointer, if it isn't the one kept. */
   let previewing: string | null = null
 
+  /** The menu as last written. */
+  let written = ''
   /** The button and the menu say the one kept. */
   const refresh = () => {
     const kept = host.kept()
     button.innerHTML = `${host.button()} <i class="las la-angle-down caret"></i>`
     if (menu.hidden) return
-    menu.innerHTML = host
+    const html = host
       .groups()
       .map(
         (g) =>
@@ -50,6 +52,10 @@ export function mountHoverMenu(anchor: HTMLElement, title: string, host: HoverMe
             .join('')}</ul>`,
       )
       .join('')
+    // trying one refreshes this too: left as it is, the arrows go on from the one lit
+    if (html === written) return
+    written = html
+    menu.innerHTML = html
   }
 
   const endPreview = () => {
