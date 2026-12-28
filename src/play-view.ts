@@ -6,7 +6,7 @@
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
-import { bareName, droppedFiles, gamesAmong, isZip } from './gb-files.ts'
+import { bareName, droppedFiles, gamesAmong, isColorOnly, isZip } from './gb-files.ts'
 import { createCoverMaker } from './gb-cover-maker.ts'
 import { addRom, deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover, setMadeCover } from './gb-roms.ts'
 import { mountHoverMenu } from './hover-menu.ts'
@@ -101,7 +101,6 @@ export function createPlayView(host: PlayViewHost) {
   mountStitchMenu(stitchEl)
   const soundBtn = modal.querySelector<HTMLButtonElement>('#playSoundBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
-  const romFolder = modal.querySelector<HTMLInputElement>('#playRomFolder')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
   const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
@@ -627,9 +626,8 @@ export function createPlayView(host: PlayViewHost) {
         <button class="play" data-own title="Game Boy games of your own: one plays, several are added to the list">
           <span class="pic"><i class="las la-file"></i></span>
           <b>Your own games</b>
-          <span class="by">Open .gb, .gbc or .zip files, or drop them here, or a folder</span>
+          <span class="by">Open .gb, .gbc or .zip files, or drop them here</span>
         </button>
-        <span class="links"><button class="link" data-folder title="Add every game in a folder, and in the folders and zips inside it">Choose a folder</button></span>
       </div>`
     gamesEl.innerHTML += GAMES.map(
       (g) => `<div class="game bundled" data-key="${esc(g.id)}">
@@ -795,7 +793,6 @@ export function createPlayView(host: PlayViewHost) {
       return
     }
     if (b?.dataset.own !== undefined) return romFile.click()
-    if ((e.target as HTMLElement).closest('[data-folder]')) return romFolder.click()
     if (b?.dataset.saved) {
       getRom(b.dataset.saved).then((r) => r && load(r))
       return
@@ -826,6 +823,8 @@ export function createPlayView(host: PlayViewHost) {
               })
       const [rom] = await Promise.all([read, GameBoy.ready()])
       if (ticket !== loads) return
+      // refused before the game playing ends; one kept from before still starts
+      if (from instanceof File && isColorOnly(rom)) return note('This game needs a Game Boy Color')
       keepCover()
       // in one go, nothing between: the game playing ends as the new one starts
       gb = null
@@ -876,11 +875,17 @@ export function createPlayView(host: PlayViewHost) {
     let added = 0
     let had = 0
     let failed = 0
+    let colorOnly = 0
     const news = new Set<string>()
     for (const [i, f] of games.entries()) {
       if (i % 10 === 0) note(`Adding games: ${i} of ${games.length}`)
       try {
-        const r = await addRom(await f.read(), bareName(f.name))
+        const rom = await f.read()
+        if (isColorOnly(rom)) {
+          colorOnly++
+          continue
+        }
+        const r = await addRom(rom, bareName(f.name))
         if (r.added) {
           added++
           news.add(r.id)
@@ -891,6 +896,7 @@ export function createPlayView(host: PlayViewHost) {
     }
     const parts = [`${added} ${added === 1 ? 'game' : 'games'} added`]
     if (had) parts.push(`${had} already here`)
+    if (colorOnly) parts.push(`${colorOnly} ${colorOnly === 1 ? 'needs' : 'need'} a Game Boy Color`)
     if (failed) parts.push(`${failed} could not be kept`)
     if (unread) parts.push(unread)
     note(parts.join(' · '))
@@ -1043,11 +1049,6 @@ export function createPlayView(host: PlayViewHost) {
     const files = [...(romFile.files ?? [])]
     romFile.value = ''
     openFiles(files)
-  })
-  romFolder.addEventListener('change', () => {
-    const files = [...(romFolder.files ?? [])]
-    romFolder.value = ''
-    addGames(files)
   })
   stage.addEventListener('dragover', (e) => {
     if (e.dataTransfer?.types.includes('Files')) e.preventDefault()

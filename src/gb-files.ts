@@ -8,6 +8,9 @@ export const isGame = (f: { name: string; size: number }) =>
   // macOS leaves a "._Game.gb" beside each file on some disks
   /\.gbc?$/i.test(f.name) && !f.name.startsWith('.') && f.size > 0 && f.size <= MAX_BYTES
 
+/** For the Game Boy Color only, by its header: on the original, which every game runs as here, it would only say so. */
+export const isColorOnly = (rom: ArrayBuffer) => rom.byteLength > 0x143 && new Uint8Array(rom)[0x143] === 0xc0
+
 /** A file's name without its extension. */
 export const bareName = (name: string) => name.replace(/\.[^.]*$/, '')
 
