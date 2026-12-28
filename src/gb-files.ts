@@ -1,4 +1,5 @@
-// The Game Boy games among files chosen or dropped, folders and all: by their name (.gb, .gbc).
+// The Game Boy games among files chosen or dropped, folders, zips and all: by their name (.gb, .gbc).
+import { filesInZip } from './zip.ts'
 
 /** The largest a cartridge gets, with room to spare: a file over it isn't one. */
 const MAX_BYTES = 16 * 1024 * 1024
@@ -9,6 +10,32 @@ export const isGame = (f: { name: string; size: number }) =>
 
 /** A file's name without its extension. */
 export const bareName = (name: string) => name.replace(/\.[^.]*$/, '')
+
+export interface GameFile {
+  name: string
+  read(): Promise<ArrayBuffer>
+}
+
+export const isZip = (f: { name: string }) => /\.zip$/i.test(f.name) && !f.name.startsWith('.')
+
+/** The games among files, and in the zips among them (not in zips inside those); how many zips couldn't be read. */
+export async function gamesAmong(files: File[]): Promise<{ games: GameFile[]; badZips: number }> {
+  const games: GameFile[] = []
+  let badZips = 0
+  for (const f of files) {
+    if (isGame(f)) games.push({ name: f.name, read: () => f.arrayBuffer() })
+    if (!isZip(f)) continue
+    try {
+      for (const { name: path, size, read } of await filesInZip(f)) {
+        const name = path.slice(path.lastIndexOf('/') + 1)
+        if (isGame({ name, size })) games.push({ name, read })
+      }
+    } catch {
+      badZips++
+    }
+  }
+  return { games, badZips }
+}
 
 const filesIn = async (entry: FileSystemEntry): Promise<File[]> => {
   if (entry.isFile) {

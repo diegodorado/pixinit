@@ -6,7 +6,7 @@
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
-import { bareName, droppedFiles, isGame } from './gb-files.ts'
+import { bareName, droppedFiles, gamesAmong, isZip } from './gb-files.ts'
 import { createCoverMaker } from './gb-cover-maker.ts'
 import { addRom, deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover, setMadeCover } from './gb-roms.ts'
 import { mountHoverMenu } from './hover-menu.ts'
@@ -627,9 +627,9 @@ export function createPlayView(host: PlayViewHost) {
         <button class="play" data-own title="Game Boy games of your own: one plays, several are added to the list">
           <span class="pic"><i class="las la-file"></i></span>
           <b>Your own games</b>
-          <span class="by">Open .gb or .gbc files, or drop them here, or a folder</span>
+          <span class="by">Open .gb, .gbc or .zip files, or drop them here, or a folder</span>
         </button>
-        <span class="links"><button class="link" data-folder title="Add every .gb and .gbc in a folder, and in the folders inside it">Choose a folder</button></span>
+        <span class="links"><button class="link" data-folder title="Add every game in a folder, and in the folders and zips inside it">Choose a folder</button></span>
       </div>`
     gamesEl.innerHTML += GAMES.map(
       (g) => `<div class="game bundled" data-key="${esc(g.id)}">
@@ -869,9 +869,10 @@ export function createPlayView(host: PlayViewHost) {
   }
 
   /** Keep every game among `files`, to play from the list: by their file names, which tell versions apart. */
-  const addGames = async (files: File[]) => {
-    const games = files.filter(isGame)
-    if (!games.length) return note('No .gb or .gbc games there')
+  const addGames = async (files: File[], among = gamesAmong(files)) => {
+    const { games, badZips } = await among
+    const unread = badZips ? `${badZips} ${badZips === 1 ? 'zip' : 'zips'} could not be read` : ''
+    if (!games.length) return note(unread || 'No .gb or .gbc games there')
     let added = 0
     let had = 0
     let failed = 0
@@ -879,7 +880,7 @@ export function createPlayView(host: PlayViewHost) {
     for (const [i, f] of games.entries()) {
       if (i % 10 === 0) note(`Adding games: ${i} of ${games.length}`)
       try {
-        const r = await addRom(await f.arrayBuffer(), bareName(f.name))
+        const r = await addRom(await f.read(), bareName(f.name))
         if (r.added) {
           added++
           news.add(r.id)
@@ -891,6 +892,7 @@ export function createPlayView(host: PlayViewHost) {
     const parts = [`${added} ${added === 1 ? 'game' : 'games'} added`]
     if (had) parts.push(`${had} already here`)
     if (failed) parts.push(`${failed} could not be kept`)
+    if (unread) parts.push(unread)
     note(parts.join(' · '))
     if (modal.hidden || picker.hidden) return
     await renderYours()
@@ -901,10 +903,19 @@ export function createPlayView(host: PlayViewHost) {
     lightGame(true)
   }
 
-  /** One file plays; several are added to the list. */
-  const openFiles = (files: File[]) => {
-    if (files.length > 1) addGames(files)
-    else if (files[0]) load(files[0])
+  /** One game plays, in a zip too; several are added to the list. */
+  const openFiles = async (files: File[]) => {
+    const [file] = files
+    if (!file) return
+    if (files.length === 1 && !isZip(file)) return load(file)
+    const among = gamesAmong(files)
+    const { games, badZips } = await among
+    if (files.length > 1 || games.length !== 1 || badZips) return addGames(files, among)
+    try {
+      load(new File([await games[0].read()], games[0].name))
+    } catch (e) {
+      note(e instanceof Error ? e.message : String(e))
+    }
   }
 
   const loop = (time: number) => {
