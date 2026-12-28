@@ -6,7 +6,9 @@
 // Games of your own are kept in the browser, to play again from the games list.
 import { GameBoy, romTitle, SCREEN_H, SCREEN_W, type Button } from './gb.ts'
 import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-games.ts'
-import { deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover } from './gb-roms.ts'
+import { bareName, droppedFiles, isGame } from './gb-files.ts'
+import { createCoverMaker } from './gb-cover-maker.ts'
+import { addRom, deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover, setMadeCover } from './gb-roms.ts'
 import { mountHoverMenu } from './hover-menu.ts'
 import { arrowTo, reveal } from './menu-keys.ts'
 import { mountPaletteMenu } from './palette-menu.ts'
@@ -99,6 +101,7 @@ export function createPlayView(host: PlayViewHost) {
   mountStitchMenu(stitchEl)
   const soundBtn = modal.querySelector<HTMLButtonElement>('#playSoundBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
+  const romFolder = modal.querySelector<HTMLInputElement>('#playRomFolder')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
   const closeBtn = modal.querySelector<HTMLButtonElement>('#playCloseBtn')!
   const capFacts = modal.querySelector<HTMLElement>('#playCapFacts')!
@@ -621,11 +624,12 @@ export function createPlayView(host: PlayViewHost) {
   /** The cards: the cover in your yarns, what the game is, its credits, license and source. */
   const renderPicker = () => {
     gamesEl.innerHTML = `<div class="game own" data-key="own">
-        <button class="play" data-own title="A Game Boy game of your own: .gb or .gbc">
-          <span class="pic"><i class="las la-folder-open"></i></span>
-          <b>Your own game</b>
-          <span class="by">Open a .gb or .gbc file, or drop it here</span>
+        <button class="play" data-own title="Game Boy games of your own: one plays, several are added to the list">
+          <span class="pic"><i class="las la-file"></i></span>
+          <b>Your own games</b>
+          <span class="by">Open .gb or .gbc files, or drop them here, or a folder</span>
         </button>
+        <span class="links"><button class="link" data-folder title="Add every .gb and .gbc in a folder, and in the folders inside it">Choose a folder</button></span>
       </div>`
     gamesEl.innerHTML += GAMES.map(
       (g) => `<div class="game bundled" data-key="${esc(g.id)}">
@@ -669,8 +673,50 @@ export function createPlayView(host: PlayViewHost) {
     }
   }
 
+  /** Covers are made some at a time, leaving at least half the processor alone. */
+  const coverMakers = Array.from({ length: clamp(Math.floor((navigator.hardwareConcurrency || 2) / 2), 1, 4) }, () =>
+    createCoverMaker(),
+  )
+  let making = false
+  /** Covers for your games without one: their title screens, in the order listed, while the games are shown. */
+  const makeCovers = async () => {
+    if (making) return
+    making = true
+    try {
+      const without = async () => (await listRoms()).filter((r) => !r.cover && !r.noCover)
+      for (let some = await without(); some.length; some = await without()) {
+        const next = some.values()
+        const work = async (maker: (typeof coverMakers)[number]) => {
+          // each takes the next one left
+          for (const r of next) {
+            if (modal.hidden || picker.hidden) return
+            const cover = await maker.make(r.data)
+            await setMadeCover(r.id, cover)
+            const pic = gamesEl.querySelector(`[data-rom="${r.id}"] .pic`)
+            if (!cover || !pic) continue
+            const c = document.createElement('canvas')
+            c.width = SCREEN_W
+            c.height = SCREEN_H
+            yourCovers.set(r.id, cover)
+            paintCover(c, cover)
+            pic.replaceWith(c)
+          }
+        }
+        await Promise.all(coverMakers.map(work))
+        if (modal.hidden || picker.hidden) return
+      }
+    } catch {
+      // the games couldn't be read, or the emulator loaded: they stay without, until the list is shown again
+    } finally {
+      making = false
+      for (const maker of coverMakers) maker.stop()
+    }
+  }
+
   /** Your games, kept in the browser: after the card that opens one, newest first. */
   const renderYours = async () => {
+    // the cover of the game just left, first
+    await savingCover
     const roms = await listRoms().catch(() => [] as SavedRom[])
     gamesEl.querySelectorAll('.game.yours').forEach((el) => el.remove())
     const ownCard = gamesEl.querySelector('.game.own')
@@ -681,9 +727,9 @@ export function createPlayView(host: PlayViewHost) {
         .map(
           (r) => `<div class="game yours" data-rom="${r.id}" data-key="${r.id}">
         <button class="play" data-saved="${r.id}" title="Play ${esc(r.title)}">
-          <canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>
+          ${r.cover ? `<canvas width="${SCREEN_W}" height="${SCREEN_H}"></canvas>` : '<span class="pic"><i class="las la-gamepad"></i></span>'}
           <b>${esc(r.title)}</b>
-          <span class="by">Yours · kept in this browser</span>
+          <span class="by">Yours · ${r.played ? 'kept in this browser' : 'not played yet'}</span>
         </button>
         <span class="links"><button class="link" data-forget="${r.id}" title="Take it off this list">Forget</button></span>
       </div>`,
@@ -697,12 +743,14 @@ export function createPlayView(host: PlayViewHost) {
       if (c && r.cover) paintCover(c, r.cover)
     }
     lightGame(true)
+    makeCovers()
   }
 
+  let savingCover: Promise<void> = Promise.resolve()
   /** The game of your own playing: its last frame becomes its cover. */
   const keepCover = () => {
     const frame = frames[frames.length - 1]
-    if (own && frame) setCover(own.id, frame.slice()).catch(() => {})
+    if (own && frame) savingCover = setCover(own.id, frame.slice()).catch(() => {})
   }
 
   /** The game ends (nothing of it is kept but your own game's cover); one still loading won't start. */
@@ -747,6 +795,7 @@ export function createPlayView(host: PlayViewHost) {
       return
     }
     if (b?.dataset.own !== undefined) return romFile.click()
+    if ((e.target as HTMLElement).closest('[data-folder]')) return romFolder.click()
     if (b?.dataset.saved) {
       getRom(b.dataset.saved).then((r) => r && load(r))
       return
@@ -770,7 +819,7 @@ export function createPlayView(host: PlayViewHost) {
         from instanceof File
           ? from.arrayBuffer()
           : 'data' in from
-            ? Promise.resolve(from.data)
+            ? new Response(from.data).arrayBuffer()
             : fetch(romUrl(from)).then((r) => {
                 if (!r.ok) throw new Error(`${from.title} could not be loaded`)
                 return r.arrayBuffer()
@@ -784,7 +833,7 @@ export function createPlayView(host: PlayViewHost) {
       frames.length = 0
       gb = GameBoy.start(rom, audio, keepFrame)
       gb.muted = !sound
-      title = from instanceof File ? romTitle(new Uint8Array(rom)) || from.name.replace(/\.[^.]*$/, '') : from.title
+      title = from instanceof File ? romTitle(new Uint8Array(rom)) || bareName(from.name) : from.title
       own = 'data' in from ? from : null
       if (!(from instanceof File)) current = from.id
       // a file of your own started: kept, to play again from the list (a game kept once)
@@ -798,7 +847,7 @@ export function createPlayView(host: PlayViewHost) {
           },
           () => {},
         )
-      } else if (own) saveRom(own.data, own.title).catch(() => {})
+      } else if (own) saveRom(rom.slice(0), own.title).catch(() => {})
       picker.hidden = true
       enterGame()
       frames.length = 0
@@ -817,6 +866,45 @@ export function createPlayView(host: PlayViewHost) {
       note(e instanceof Error ? e.message : String(e))
     }
     showState()
+  }
+
+  /** Keep every game among `files`, to play from the list: by their file names, which tell versions apart. */
+  const addGames = async (files: File[]) => {
+    const games = files.filter(isGame)
+    if (!games.length) return note('No .gb or .gbc games there')
+    let added = 0
+    let had = 0
+    let failed = 0
+    const news = new Set<string>()
+    for (const [i, f] of games.entries()) {
+      if (i % 10 === 0) note(`Adding games: ${i} of ${games.length}`)
+      try {
+        const r = await addRom(await f.arrayBuffer(), bareName(f.name))
+        if (r.added) {
+          added++
+          news.add(r.id)
+        } else had++
+      } catch {
+        failed++
+      }
+    }
+    const parts = [`${added} ${added === 1 ? 'game' : 'games'} added`]
+    if (had) parts.push(`${had} already here`)
+    if (failed) parts.push(`${failed} could not be kept`)
+    note(parts.join(' · '))
+    if (modal.hidden || picker.hidden) return
+    await renderYours()
+    // the first of the new ones lit
+    const first = cards().find((c) => news.has(c.dataset.key!))
+    if (!first) return
+    current = first.dataset.key!
+    lightGame(true)
+  }
+
+  /** One file plays; several are added to the list. */
+  const openFiles = (files: File[]) => {
+    if (files.length > 1) addGames(files)
+    else if (files[0]) load(files[0])
   }
 
   const loop = (time: number) => {
@@ -941,19 +1029,23 @@ export function createPlayView(host: PlayViewHost) {
   }
   soundBtn.addEventListener('click', toggleSound)
   romFile.addEventListener('change', () => {
-    const file = romFile.files?.[0]
+    const files = [...(romFile.files ?? [])]
     romFile.value = ''
-    if (file) load(file)
+    openFiles(files)
+  })
+  romFolder.addEventListener('change', () => {
+    const files = [...(romFolder.files ?? [])]
+    romFolder.value = ''
+    addGames(files)
   })
   stage.addEventListener('dragover', (e) => {
     if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
   })
   stage.addEventListener('drop', (e) => {
-    const file = e.dataTransfer?.files[0]
-    if (!file) return
+    if (!e.dataTransfer?.types.includes('Files')) return
     e.preventDefault()
     e.stopPropagation()
-    load(file)
+    droppedFiles(e.dataTransfer).then(({ files, folder }) => (folder ? addGames(files) : openFiles(files)))
   })
   pauseBtn.addEventListener('click', () => setPaused(!paused))
   closeBtn.addEventListener('click', () => back())
