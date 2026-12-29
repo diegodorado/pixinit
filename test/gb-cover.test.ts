@@ -43,7 +43,7 @@ test('real games: two logos and an intro before the title; a file that is no gam
         WebAssembly.instantiate(readFileSync(new URL('binjgb.wasm', dir)), imports).then((r) => ok(r.instance))
       },
     })
-    const rom = new Uint8Array(readFileSync(new URL('games/tobutobugirl/game.gb', dir))).buffer
+    const rom = new Uint8Array(readFileSync(new URL('games/tobutobugirldeluxe/game.gb', dir))).buffer
     const cover = makeCover(m, rom)!
     // its title: gray sky above, and PRESS START on white below
     const shade = (x: number, y: number) => cover[y * 160 + x]
