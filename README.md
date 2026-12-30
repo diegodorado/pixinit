@@ -43,8 +43,8 @@ two stages, both always in view, each with its own preview:
    `src/portrait-detect.ts`), simplify, brightness, contrast, saturation, warmth, sharpen and
    outline. Each has one knob and an eye that shows the image after it in the stage's preview.
    The steps work on the picture at its own proportions, whatever the pattern's size.
-2. **Stitches.** Choose the size in stitches, the stitch ratio (height / width, from the yarn and
-   gauge), how many colors, the dithering and the cleanup. What it's knitted in is picked in the
+2. **Stitches.** Choose the size in stitches, how many colors, the dithering and the cleanup. The stitch
+   ratio (height / width, from the yarn and gauge) is in the bar's Stitch panel. What it's knitted in is picked in the
    bar (`src/palettes.ts`): the picture's own colors, harmonies made from its main one, the nearest
    yarns of the catalog, sets of the catalog's yarns that go well together, or a named palette;
    all but the picture's own and the nearest go on by lightness. The pattern is the largest centered part of the image with the

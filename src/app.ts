@@ -14,6 +14,7 @@ import sampleUrl from './sample.svg'
 import { type Held, imageChanged, loadSettings, pipelineCells, readIndexed } from './import-image.ts'
 import { createCamera } from './camera.ts'
 import { closeMenus, menuKeys } from './menu-keys.ts'
+import { KEYS_HELP, mountKeysHelp } from './keys-help.ts'
 import { mountStitchMenu } from './stitch-menu.ts'
 import { createMachinePage } from './machine-page.ts'
 import { createYarnsPage } from './yarns-page.ts'
@@ -130,8 +131,16 @@ const setCatalog = (next: string[]) => {
 let mouseDown = false
 /** Threads shown while choosing a color in the picker; null when not previewing. */
 let previewThreads: string[] | null = null
-/** The palette patterns are seen in, in the library (its id); they keep their own yarns. Editing, they're seen in those. */
-let seenIn = PICTURE
+const PALETTE_KEY = 'pixinit.palette'
+/**
+ * The palette picked (its id), the same in the library, Play and Picture; a view without it shows its
+ * first one, the yarns of its own. In the library patterns keep their yarns; editing, they're seen in those.
+ */
+let seenIn = localStorage.getItem(PALETTE_KEY) ?? PICTURE
+const setSeenIn = (id: string) => {
+  seenIn = id
+  localStorage.setItem(PALETTE_KEY, id)
+}
 /** One only looked at, under the pointer in the menu. */
 let tryingPalette: string | null = null
 let x = 0
@@ -803,13 +812,18 @@ const bindZoomAndPan = () => {
   window.addEventListener('blur', () => setSpaceDown(false))
 }
 
+/** The stitch ratio changed since its panel opened: one undo step. */
+let aspectStep = false
 const setAspect = (a: number) => {
+  if (!aspectStep) checkpoint()
+  aspectStep = true
   aspect = a
   layoutCanvas()
+  saveState()
 }
 
 /** Resize to w x h, resampling `from` (by default the current pattern). */
-const setCanvasSize = (w: number, h: number, from: Omit<Sized, 'aspect'> = { cells, width, height }) => {
+const setCanvasSize = (w: number, h: number, from: Sized = { cells, width, height }) => {
   cells = importedImage
     ? pipelineCells(importedImage, { width: w, height: h, aspect, colors }, catalog, false).cells
     : resample(from.cells, from.width, from.height, w, h)
@@ -886,6 +900,8 @@ const restore = (s: Snapshot) => {
   updateColorsUI()
   updateSelectedColor()
   render()
+  aspectStep = false
+  drawStitch.refresh()
   saveState()
 }
 
@@ -1252,14 +1268,14 @@ const updateSerialBtn = () => {
   updateViewButtons()
 }
 
-/** The name button and the size button: the pattern's name, size and stitch ratio. */
+/** The name button and the size button: the pattern's name and size. */
 const updatePatternInfo = () => {
   const item = library.get(current)
   patternName.refresh()
   $('nameField').classList.toggle('unsaved', !item)
   $('nameField').title = item ? 'Click to rename' : 'Kept in the library once you draw; click to name it'
-  sizeBtn.innerHTML = `<b>${width}×${height}</b> <span class="dim">@${aspect}</span> <i class="las la-angle-down caret"></i>`
-  sizeBtn.dataset.tooltip = 'Size, stitch ratio and crop'
+  sizeBtn.innerHTML = `<b>${width}×${height}</b> <i class="las la-angle-down caret"></i>`
+  sizeBtn.dataset.tooltip = 'Size and crop (R)'
 }
 
 /** Ask for a serial port and connect the machine to it; false if no port was picked. */
@@ -1294,12 +1310,11 @@ const libraryView = createLibraryView({
   library,
   current: () => current,
   show: (id) => showFromLibrary(id),
+  aspect: () => aspect,
   edit: (id) => openFromLibrary(id),
   catalog: () => catalog,
   palette: () => seenIn,
-  setPalette: (id) => {
-    seenIn = id
-  },
+  setPalette: setSeenIn,
   addYarns: (yarns) => setCatalog([...catalog, ...yarns]),
   showError: (m) => showError(m),
   // the pattern on the canvas was deleted: the canvas stays, as a new one (kept again if drawn on)
@@ -1314,6 +1329,8 @@ const playView = createPlayView({
   library,
   yarns: () => ({ threads, aspect }),
   catalog: () => catalog,
+  palette: () => seenIn,
+  setPalette: setSeenIn,
   closed: () => viewClosed('play'),
 })
 
@@ -1381,12 +1398,27 @@ const drawPalette = mountPaletteMenu($('drawPalette'), 'Change palette', {
       threads = [...next]
       saveState()
       // back in the library, it's seen as it was left
-      seenIn = PICTURE
+      setSeenIn(PICTURE)
     }
     updateSelectedColor()
     render()
   },
 })
+
+/** The stitch ratio of the pattern on the canvas (in the library, the one selected). */
+const patternRatio = {
+  get: () => aspect,
+  set: (a: number) => {
+    setAspect(a)
+    libraryView.ratioChanged()
+  },
+  fixed: () => (current === null ? 'No pattern yet' : null),
+  opening: () => {
+    aspectStep = false
+  },
+}
+const drawStitch = mountStitchMenu($('drawStitch'), { ratio: patternRatio })
+mountStitchMenu($('homeStitch'), { ratio: patternRatio })
 
 /** Choose a slot's yarn. */
 const chooseYarn = (slot: number) => {
@@ -1576,6 +1608,10 @@ const importDialog = createImportDialog({
   get catalog() {
     return catalog
   },
+  get palette() {
+    return seenIn
+  },
+  setPalette: setSeenIn,
   get held() {
     return importedImage
   },
@@ -1668,6 +1704,9 @@ const writeViewUrl = (push: boolean) => {
  * needs a picture (held, or shown as it is): without one, it's the drawing (the import button opens
  * the file picker instead).
  */
+/** Edit alone: the pattern and the rail. The whole page, as what floats over it (the colors, the messages) is all over it. */
+const drawFull = createFullscreen(document.documentElement, 'drawFullBtn', (m) => showError(m))
+
 const setView = (next: ViewId, push = true, yarn: string | null = null) => {
   // nothing to edit (an old address, or its pattern is gone): home
   if (next === 'draw' && current === null) next = HOME
@@ -1676,6 +1715,7 @@ const setView = (next: ViewId, push = true, yarn: string | null = null) => {
     return
   }
   const prev = view
+  if (prev === 'draw') drawFull.leave()
   // a view opened from home or from drawing goes back there
   if ((prev === 'library' || prev === 'draw') && next !== 'library' && next !== 'draw') returnTo = prev
   // set first: closing the old view reports back, and must not switch again
@@ -1913,7 +1953,7 @@ const setupPaletteButton = (btn: HTMLElement, slot: number) => {
   )
 }
 
-// --- size pane (size-pane.ts): width, height, stitch ratio and crop, one undo step
+// --- size pane (size-pane.ts): width, height and crop, one undo step
 
 const sizePane = createSizePane({
   get width() {
@@ -1922,9 +1962,6 @@ const sizePane = createSizePane({
   get height() {
     return height
   },
-  get aspect() {
-    return aspect
-  },
   get cells() {
     return cells
   },
@@ -1932,7 +1969,6 @@ const sizePane = createSizePane({
     return importedImage
   },
   setCanvasSize: (w, h, from) => setCanvasSize(w, h, from),
-  setAspect: (a) => setAspect(a),
   closeThreadPicker: () => closeThreadPicker(),
   snapshot: () => snapshot(),
   committed: (before) => {
@@ -2046,6 +2082,7 @@ const init = () => {
       cancelImport()
       return
     }
+    if (drawFull.escaped()) return
     toggleBrushMenu(false)
     toggleExportMenu(false)
     toggleBackupMenu(false)
@@ -2094,10 +2131,13 @@ const init = () => {
   // a picture held from the last import: back to its dialog; otherwise straight to picking one
   // always a new picture: pick it, then its import view
   importViewBtn.addEventListener('click', () => setView('picture'))
-  mountStitchMenu($('homeStitch'))
-  mountStitchMenu($('drawStitch'))
   mountStitchMenu($('yarnsStitch'))
-  mountStitchMenu($('importStitch'))
+  // every bar's ? (Play's is its own: it depends on the game)
+  mountKeysHelp($('homeKeys'), () => KEYS_HELP.LIBRARY)
+  mountKeysHelp($('importKeys'), () => KEYS_HELP.PICTURE)
+  mountKeysHelp($('drawKeys'), () => KEYS_HELP.EDIT)
+  mountKeysHelp($('yarnsKeys'), () => KEYS_HELP.YARNS)
+  mountKeysHelp($('machineKeys'), () => KEYS_HELP.MACHINE)
   // where the picture comes from: the header's File | Camera, or the two buttons under the sample
   importDialog.el.addEventListener('click', (e) => {
     const source = (e.target as HTMLElement).closest<HTMLElement>('[data-source]')?.dataset.source
@@ -2146,10 +2186,15 @@ const init = () => {
   window.addEventListener('hashchange', openPastedLink)
   paletteBtns.forEach(setupPaletteButton)
 
-  /** S and P, in every view that has them: the stitch panel and the palettes, open or closed; in Draw, R: the size. */
+  /** S, P and ?, in every view that has them: the stitch panel, the palettes and the keys, open or closed; in Edit, R: the size. */
   const toggleLook = (e: KeyboardEvent) => {
-    const pick = { KeyS: '.stitchPick > button', KeyP: '.palettePick > button', KeyR: '#sizeBtn' }[e.code]
-    if (!pick || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || asking() || splash.isOpen) return false
+    // ? by what it types: where it is, and with which other keys, depends on the keyboard
+    const help = e.key === '?'
+    const pick = help
+      ? '.keysHelp > button'
+      : { KeyS: '.stitchPick > button', KeyP: '.palettePick > button', KeyR: '#sizeBtn' }[e.code]
+    if (!pick || asking() || splash.isOpen) return false
+    if (!help && (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey)) return false
     if ((e.target as HTMLElement).matches('input:not([type=range]), textarea, select')) return false
     const bar = view === 'draw' ? $('appBar') : document.querySelector('.modal.view:not([hidden]) .viewBar')
     const button = bar?.querySelector<HTMLElement>(pick)
@@ -2221,7 +2266,11 @@ const init = () => {
           chooseYarn(digit)
         }
       } else if (e.code === 'KeyB') setTool('pencil')
-      else if (e.code === 'KeyF') setTool('fill')
+      // F alone is Fill here
+      else if (e.code === 'KeyF' && e.shiftKey) {
+        e.preventDefault()
+        if (!e.repeat) drawFull.toggle()
+      } else if (e.code === 'KeyF') setTool('fill')
       else if (e.code === 'BracketLeft') stepBrushSize(-1)
       else if (e.code === 'BracketRight') stepBrushSize(1)
     },

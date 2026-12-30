@@ -9,13 +9,13 @@ import { type BundledGame, coverUrl, GAMES, licenseUrl, romUrl } from './gb-game
 import { bareName, droppedFiles, gamesAmong, isColorOnly, isZip } from './gb-files.ts'
 import { createCoverMaker } from './gb-cover-maker.ts'
 import { addRom, deleteRom, getRom, listRoms, type SavedRom, saveRom, setCover, setMadeCover } from './gb-roms.ts'
-import { mountHoverMenu } from './hover-menu.ts'
 import { arrowTo, reveal } from './menu-keys.ts'
 import { mountPaletteMenu } from './palette-menu.ts'
-import { byLightness, catalogSets, findPalette, namedPalettes, type Palette, type PaletteGroup } from './palettes.ts'
+import { byLightness, findPalette, type Palette, type PaletteGroup, patternPalettes, PICTURE } from './palettes.ts'
 import { hexToOklch } from './color.ts'
 import { type Crop, losslessWidth, rowsFor, rowsPixelForPixel, sampleFrame } from './frame.ts'
 import { KnitRenderer } from './knit-render.ts'
+import { KEYS_HELP, mountKeysHelp } from './keys-help.ts'
 import { mountStitchMenu } from './stitch-menu.ts'
 import type { Library } from './library.ts'
 import { MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, SLOTS, toRgba, type PatternState } from './pattern.ts'
@@ -27,6 +27,9 @@ export interface PlayViewHost {
   yarns(): { threads: string[]; aspect: number }
   /** The yarns you have: sets of them are palettes. */
   catalog(): string[]
+  /** The palette picked, in every view. */
+  palette(): string
+  setPalette(id: string): void
   closed(): void
 }
 
@@ -35,16 +38,13 @@ const HISTORY = 180
 const FPS = 60
 const MARGIN = 24
 const WHOLE: Crop = { x: 0, y: 0, w: SCREEN_W, h: SCREEN_H }
-/** The canvas pattern's yarns, as a palette. */
-const YOUR_YARNS = 'yarns'
-const PALETTE_KEY = 'pixinit.play.palette'
 const RES_KEY = 'pixinit.play.res'
 const SOUND_KEY = 'pixinit.play.sound'
 
 /**
  * How many stitches the screen is knitted in. Exact: 3 across and 2 rows for every pixel, square at a
- * stitch ratio of 1.5 (only there). Every: a row a pixel, `aspect` stitches across. Half: half of
- * that. Original: a stitch a pixel (taller than the screen, as stitches are).
+ * stitch ratio of 1.5, so always knitted at that one. Every: a row a pixel, `aspect` stitches
+ * across. Half: half of that. Original: a stitch a pixel (taller than the screen, as stitches are).
  */
 type Res = 'exact' | 'every' | 'half' | 'original'
 const RESES: Res[] = ['exact', 'every', 'half', 'original']
@@ -92,13 +92,9 @@ export function createPlayView(host: PlayViewHost) {
   const canvas = modal.querySelector<HTMLCanvasElement>('#playCanvas')!
   const picker = modal.querySelector<HTMLElement>('#playPicker')!
   const gamesEl = modal.querySelector<HTMLElement>('#playGames')!
-  const keysBtn = modal.querySelector<HTMLButtonElement>('#playKeysBtn')!
-  const keysPane = modal.querySelector<HTMLElement>('#playKeys')!
   const titleEl = modal.querySelector<HTMLElement>('#playTitle')!
   const noteEl = modal.querySelector<HTMLElement>('#playNote')!
-  const resEl = modal.querySelector<HTMLElement>('#playRes')!
   const stitchEl = modal.querySelector<HTMLElement>('#playStitch')!
-  mountStitchMenu(stitchEl)
   const soundBtn = modal.querySelector<HTMLButtonElement>('#playSoundBtn')!
   const romFile = modal.querySelector<HTMLInputElement>('#playRomFile')!
   const pauseBtn = modal.querySelector<HTMLButtonElement>('#playPauseBtn')!
@@ -139,32 +135,32 @@ export function createPlayView(host: PlayViewHost) {
 
   // the yarns, read on opening: slot per shade, lightest yarn for the lightest shade
   let threads: string[] = []
-  let aspect = 1.5
+  /** The canvas pattern's stitch ratio. */
+  let patternAspect = 1.5
+  /** The game's own, once changed here: until the view is left. */
+  let ownAspect: number | null = null
   let slotOf = [0, 1, 2, 3]
 
   /** What the 4 shades can be knitted in: the canvas pattern's yarns, sets of your catalog's, the named palettes. */
   const palettes = (): PaletteGroup[] => {
     const yours = byLightness(host.yarns().threads.slice(0, SLOTS))
-    return [
-      { title: 'Your pattern', items: [{ id: YOUR_YARNS, name: 'Your yarns', colors: yours }] },
-      { title: 'Your catalog', items: catalogSets(host.catalog(), SLOTS) },
-      { title: 'Palettes', items: namedPalettes(SLOTS) },
-    ].filter((g) => g.items.length)
+    const [, ...shared] = patternPalettes(yours, host.catalog())
+    return [{ title: 'Your pattern', items: [{ id: PICTURE, name: 'Your yarns', colors: yours }] }, ...shared]
   }
   /** The palette under the pointer in the menu, instead of the one kept. */
   let previewed: Palette | null = null
-  /** Exact is only square at its own stitch ratio. */
-  const reses = () => RESES.filter((r) => r !== 'exact' || Math.abs(aspect - EXACT.across / EXACT.down) < 1e-6)
-  /** The one kept; Fine, if none is or it isn't for this stitch ratio. */
-  const keptRes = (): Res => reses().find((r) => r === localStorage.getItem(RES_KEY)) ?? 'every'
+  /** The stitch ratio a resolution is knitted at: the pattern's, or the one set here; Exact is only square at its own. */
+  const aspectOf = (r: Res) => (r === 'exact' ? EXACT.across / EXACT.down : (ownAspect ?? patternAspect))
+  /** The one kept; Fine, if none is. */
+  const keptRes = (): Res => RESES.find((r) => r === localStorage.getItem(RES_KEY)) ?? 'every'
   /** The resolution shown: the one kept, or one only looked at in the menu. */
   let res = keptRes()
   let sound = localStorage.getItem(SOUND_KEY) !== 'off'
 
   /** The shades' yarns: the palette's (your yarns: the canvas pattern's), the lightest for the lightest. */
   const readYarns = () => {
-    threads = [...(previewed ?? findPalette(palettes(), localStorage.getItem(PALETTE_KEY))).colors]
-    aspect = host.yarns().aspect
+    threads = [...(previewed ?? findPalette(palettes(), host.palette())).colors]
+    patternAspect = host.yarns().aspect
     slotOf = threads
       .slice(0, SLOTS)
       .map((t, slot) => ({ slot, L: hexToOklch(t).L }))
@@ -172,16 +168,10 @@ export function createPlayView(host: PlayViewHost) {
       .map((s) => s.slot)
   }
 
-  const toggleKeys = (open = keysPane.hidden) => {
-    keysPane.hidden = !open
-    keysBtn.classList.toggle('open', open)
-  }
-  keysBtn.addEventListener('click', (e) => {
-    e.stopPropagation()
-    toggleKeys()
-  })
-  keysPane.addEventListener('click', (e) => e.stopPropagation())
-  document.addEventListener('click', () => toggleKeys(false))
+  // over the games, their keys; in a game, its own
+  const keysHelp = mountKeysHelp(modal.querySelector<HTMLElement>('#playKeys')!, () =>
+    picker.hidden ? KEYS_HELP.GAME : KEYS_HELP.GAMES,
+  )
 
   /** The game and the covers in the palette kept, or one only looked at. */
   const showPalette = (p: Palette | null) => {
@@ -196,11 +186,10 @@ export function createPlayView(host: PlayViewHost) {
     'What the 4 shades are knitted in (a captured frame keeps them as its yarns)',
     {
       groups: palettes,
-      kept: () => localStorage.getItem(PALETTE_KEY),
-      opening: () => toggleKeys(false),
+      kept: host.palette,
       preview: showPalette,
       keep: (p) => {
-        localStorage.setItem(PALETTE_KEY, p.id)
+        host.setPalette(p.id)
         showPalette(null)
       },
     },
@@ -211,19 +200,27 @@ export function createPlayView(host: PlayViewHost) {
     // the crop onto its grid
     setFine(fine)
   }
-  const resLabel = (r: Res) => {
-    const w = stitchesAcross(r)
-    return `${RES_INFO[r].name} <span class="dim">${w}×${rowsAt(WHOLE, w, r)}</span>`
-  }
-  const resMenu = mountHoverMenu(resEl, 'How many stitches the screen is knitted in', {
-    button: () => `<span class="label">${resLabel(keptRes())}</span>`,
-    groups: () => [{ items: reses().map((r) => ({ id: r, html: resLabel(r), hint: RES_INFO[r].hint })) }],
-    kept: keptRes,
-    opening: () => toggleKeys(false),
-    preview: (id) => showRes(id as Res),
-    keep: (id) => {
-      localStorage.setItem(RES_KEY, id)
-      showRes(id as Res)
+  const stitchMenu = mountStitchMenu(stitchEl, {
+    sizes: {
+      items: () => RESES.map((r) => ({ id: r, ...RES_INFO[r] })),
+      facts: (id) => {
+        const w = stitchesAcross(id as Res)
+        return `${w} × ${rowsAt(WHOLE, w, id as Res)} stitches`
+      },
+      kept: keptRes,
+      preview: (id) => showRes(id as Res),
+      keep: (id) => {
+        localStorage.setItem(RES_KEY, id)
+        showRes(id as Res)
+      },
+    },
+    ratio: {
+      get: () => aspectOf(res),
+      set: (a) => {
+        ownAspect = a
+        showRes(res)
+      },
+      fixed: () => (res === 'exact' ? 'Exact is only square at 1.5' : null),
     },
   })
 
@@ -242,12 +239,13 @@ export function createPlayView(host: PlayViewHost) {
   const stitchesAcross = (r: Res) => {
     if (r === 'exact') return SCREEN_W * EXACT.across
     if (r === 'original') return SCREEN_W
-    const every = losslessWidth(SCREEN_W, aspect)
+    const every = losslessWidth(SCREEN_W, aspectOf(r))
     return r === 'half' ? Math.round(every / 2) : every
   }
 
   /** Rows for `c` at `w` stitches across: the screen's shape, or (Tall) a row a pixel. */
-  const rowsAt = (c: Crop, w: number, r: Res) => (r === 'original' ? rowsPixelForPixel(c, w) : rowsFor(c, w, aspect))
+  const rowsAt = (c: Crop, w: number, r: Res) =>
+    r === 'original' ? rowsPixelForPixel(c, w) : rowsFor(c, w, aspectOf(r))
 
   /**
    * The grid a crop keeps to at a resolution, in screen pixels: a stitch of the whole screen at
@@ -271,7 +269,7 @@ export function createPlayView(host: PlayViewHost) {
   /** `c`'s shape on the stage, in stitch widths. */
   const shapeOf = (c: Crop) => {
     const { w, h } = sizeAt(c, res)
-    return { w, h: h * aspect }
+    return { w, h: h * aspectOf(res) }
   }
 
   /** The part shown, as large as the stage lets it be, in the middle: cropping is looking closer. */
@@ -489,7 +487,7 @@ export function createPlayView(host: PlayViewHost) {
     // over the games, the bar has only what matters there: the palette (the covers are in it)
     const game = !!gb && picker.hidden
     closeBtn.title = game ? `Back to the games${paused ? '' : ' (Esc)'}` : 'Back (Esc)'
-    for (const el of [titleEl, resEl, stitchEl, soundBtn, keysBtn.parentElement!, fullBtn, pauseBtn]) el.hidden = !game
+    for (const el of [titleEl, stitchEl, soundBtn, fullBtn, pauseBtn]) el.hidden = !game
     titleEl.textContent = title
     soundBtn.innerHTML = sound ? '<i class="las la-volume-up"></i>' : '<i class="las la-volume-mute"></i>'
     soundBtn.classList.toggle('off', !sound)
@@ -552,7 +550,7 @@ export function createPlayView(host: PlayViewHost) {
     const state: PatternState = {
       width: w,
       height: h,
-      aspect,
+      aspect: aspectOf(res),
       cells: imageOf(frame, crop, w, h).cells,
       threads: [...threads],
       colors: SLOTS,
@@ -623,7 +621,7 @@ export function createPlayView(host: PlayViewHost) {
   /** The cards: the cover in your yarns, what the game is, its credits, license and source. */
   const renderPicker = () => {
     gamesEl.innerHTML = `<div class="game own" data-key="own">
-        <button class="play" data-own title="Game Boy games of your own: one plays, several are added to the list">
+        <button class="play" data-own>
           <span class="pic"><i class="las la-file"></i></span>
           <b>Your own games</b>
           <span class="by">Open .gb, .gbc or .zip files, or drop them here</span>
@@ -988,12 +986,6 @@ export function createPlayView(host: PlayViewHost) {
 
   document.addEventListener('keydown', (e) => {
     if (modal.hidden || e.ctrlKey || e.metaKey || e.altKey) return
-    // Escape closes the controls, then goes back a level (app.ts)
-    if (e.key === 'Escape' && !keysPane.hidden) {
-      e.stopPropagation()
-      toggleKeys(false)
-      return
-    }
     if (!picker.hidden) return pickerKey(e)
     // the crop's sliders and numbers keep their keys
     if ((e.target as HTMLElement).closest('#playCapture input')) return
@@ -1083,10 +1075,11 @@ export function createPlayView(host: PlayViewHost) {
   /** Open: always on the games. */
   const open = () => {
     modal.hidden = false
+    ownAspect = null
     readYarns()
     paletteMenu.refresh()
     res = keptRes()
-    resMenu.refresh()
+    stitchMenu.refresh()
     showCrop()
     showGames()
     lastTime = 0
@@ -1115,9 +1108,9 @@ export function createPlayView(host: PlayViewHost) {
     quit()
     if (document.fullscreenElement === dialog) document.exitFullscreen().catch(() => {})
     paletteMenu.close()
-    resMenu.close()
+    stitchMenu.close()
     clearTimeout(idleTimer)
-    toggleKeys(false)
+    keysHelp.close()
     cancelAnimationFrame(raf)
     modal.hidden = true
     host.closed()
@@ -1128,8 +1121,8 @@ export function createPlayView(host: PlayViewHost) {
     if (modal.hidden) return
     readYarns()
     paletteMenu.refresh()
-    resMenu.refresh()
-    // another stitch ratio: Exact may come or go, and the crop's grid changes
+    stitchMenu.refresh()
+    // another stitch ratio: the crop's grid changes
     showRes(keptRes())
     if (!picker.hidden) renderPicker()
     draw()

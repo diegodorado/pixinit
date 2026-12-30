@@ -42,6 +42,10 @@ export function createFullscreen(
     // not the moves a browser makes up when what's under the pointer changes
     if (isOn() && (e.movementX || e.movementY)) wake()
   })
+  // a tap doesn't move
+  dialog.addEventListener('pointerdown', () => {
+    if (isOn()) wake()
+  })
   document.addEventListener('fullscreenchange', () => {
     const was = dialog.classList.contains('full')
     if (isOn() === was) return

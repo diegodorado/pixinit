@@ -18,7 +18,7 @@ import {
 } from './import-image.ts'
 import { DITHER_INFO, DITHER_METHODS, type DitherMethod } from './dither.ts'
 import { KnitRenderer } from './knit-render.ts'
-import { MAX_ASPECT, MAX_HEIGHT, MAX_WIDTH, MIN_ASPECT, MIN_SIZE, oklabToHex, toRgba } from './pattern.ts'
+import { MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, oklabToHex, toRgba } from './pattern.ts'
 import { mountPaletteMenu } from './palette-menu.ts'
 import { findPalette, type Palette, PICTURE, picturePalettes, pictureThreads } from './palettes.ts'
 import {
@@ -41,6 +41,7 @@ import {
   coverBox,
 } from './pipeline.ts'
 import { mountHoverMenu } from './hover-menu.ts'
+import { mountStitchMenu } from './stitch-menu.ts'
 import { SIZE_PRESETS } from './size-pane.ts'
 import { $, clamp, getContext } from './util.ts'
 
@@ -53,6 +54,9 @@ export interface ImportHost {
   cells: Uint8Array
   threads: string[]
   readonly catalog: string[]
+  /** The palette picked, in every view. */
+  readonly palette: string
+  setPalette(id: string): void
   /** The picture being imported. */
   readonly held: Held | null
   /** The picture is the camera's, live, or a movie playing. */
@@ -80,9 +84,8 @@ const SHAPES: { title: string; sizes: [number, number][] }[] = [
 export function createImportDialog(app: ImportHost) {
   // ---- what the picture is knitted in ----
 
-  /** A picture that already is a pattern shown (see openIndexed), and its palette: not remembered. */
+  /** A picture that already is a pattern shown (see openIndexed). */
   let shown: Indexed | null = null
-  let shownPalette = PICTURE
 
   /** The picture's color for each slot. */
   const pictureColors = () => {
@@ -90,16 +93,15 @@ export function createImportDialog(app: ImportHost) {
     return Array.from({ length: app.colors }, (_, slot) => of[slot] ?? null)
   }
   const palettes = () => picturePalettes(pictureColors(), app.catalog)
-  const keptPalette = () => (indexed ? shownPalette : (app.held?.settings.palette ?? PICTURE))
 
   /** The yarns of a palette (the one kept) on the picture's colors. */
-  const wearPalette = (p: Palette = findPalette(palettes(), keptPalette())) => {
+  const wearPalette = (p: Palette = findPalette(palettes(), app.palette)) => {
     app.threads = pictureThreads(pictureColors(), p, app.catalog)
   }
 
   const paletteMenu = mountPaletteMenu($('importPalette'), 'What it is knitted in', {
     groups: palettes,
-    kept: keptPalette,
+    kept: () => app.palette,
     // it's the stitches that change
     opening: () => {
       if (mode === 'picture' && !indexed) switchMode('knit')
@@ -109,11 +111,7 @@ export function createImportDialog(app: ImportHost) {
       repaintYarns()
     },
     keep: (p) => {
-      if (indexed) shownPalette = p.id
-      else if (app.held) {
-        app.held.settings = { ...app.held.settings, palette: p.id }
-        saveSettings(app.held)
-      }
+      app.setPalette(p.id)
       wearPalette(p)
       repaintYarns()
     },
@@ -657,10 +655,6 @@ export function createImportDialog(app: ImportHost) {
       <input type="number" data-size="width" min="${MIN_SIZE}" max="${MAX_WIDTH}" /> ×
       <input type="number" data-size="height" min="${MIN_SIZE}" max="${MAX_HEIGHT}" />
     </span><div id="importPresets"></div></div>
-    <div class="field" title="Stitch height / width: depends on yarn and gauge. The picture is fitted to it, so it isn't stretched once knit"><span class="name">Ratio</span><span class="control">
-      <input type="range" data-aspect min="${MIN_ASPECT}" max="${MAX_ASPECT}" step="0.01" />
-      <input type="number" data-aspect min="${MIN_ASPECT}" max="${MAX_ASPECT}" step="0.01" />
-    </span></div>
     <div class="field"><span class="name">Colors</span><span class="choices">${[2, 3, 4]
       .map((n) => `<button data-colors="${n}">${n}</button>`)
       .join('')}</span></div>
@@ -721,23 +715,20 @@ export function createImportDialog(app: ImportHost) {
       stitchControls.querySelector(`[data-knob="${OUTLINE_KNOB.key}"]`)!.nextElementSibling!.textContent = 'off'
     for (const input of stitchControls.querySelectorAll<HTMLInputElement>('[data-size]'))
       input.value = `${input.dataset.size === 'width' ? app.width : app.height}`
-    for (const input of stitchControls.querySelectorAll<HTMLInputElement>('[data-aspect]'))
-      input.value = `${app.aspect}`
   }
 
   /**
-   * Stitch ratio changed in the dialog: the pattern is cut out of the picture at its knitted shape
+   * Stitch ratio changed (in the stitch panel): the pattern is cut out of the picture at its knitted shape
    * (taller stitches, fewer rows for the same picture), so it isn't stretched once knit. The canvas
    * follows on Done.
    */
   const setImportAspect = (a: number) => {
-    a = clamp(Math.round(a * 100) / 100 || app.aspect, MIN_ASPECT, MAX_ASPECT)
-    if (a !== app.aspect) {
-      app.aspect = a
-      rerunPipeline(false)
-    }
-    updateStitchControls()
+    app.aspect = a
+    // a picture that already is a pattern keeps its stitches, only taller or shorter
+    if (indexed) repaintYarns()
+    else rerunPipeline(false)
   }
+  mountStitchMenu($('importStitch'), { ratio: { get: () => app.aspect, set: setImportAspect } })
 
   /** Size changed in the dialog: rerun at the new size; the canvas follows on Done. */
   const setImportSize = (w: number, h: number) => {
@@ -771,7 +762,6 @@ export function createImportDialog(app: ImportHost) {
   /** Put a picture that already is a pattern on the canvas as it is (no view; the app shows it). */
   const useIndexed = (ix: Indexed) => {
     shown = ix
-    shownPalette = PICTURE
     app.width = ix.width
     app.height = ix.height
     app.colors = ix.colors.length
@@ -790,6 +780,7 @@ export function createImportDialog(app: ImportHost) {
     app.closeThreadPicker()
     useIndexed(ix)
     setIndexed(true)
+    wearPalette()
     indexedMirror = false
     updateMirror()
     onProcess = process
@@ -930,7 +921,6 @@ export function createImportDialog(app: ImportHost) {
       changeSettings({ ...app.held.settings, [key]: Number(input.value) }, false, !STITCH_ONLY.includes(key))
     const viewKey = input.dataset.viewKnob as keyof View | undefined
     if (viewKey && app.held) changeView({ ...app.held.view, [viewKey]: Number(input.value) })
-    if (input.dataset.aspect !== undefined && input.type === 'range') setImportAspect(Number(input.value))
   })
   stepList.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
@@ -976,7 +966,6 @@ export function createImportDialog(app: ImportHost) {
   // size: on Enter, blur or the arrows (typing digit by digit would rerun at every partial number)
   stitchControls.addEventListener('change', (e) => {
     const input = e.target as HTMLInputElement
-    if (input.dataset.aspect !== undefined && input.type === 'number') setImportAspect(Number(input.value))
     if (!input.dataset.size) return
     const value = Number(input.value)
     if (input.dataset.size === 'width') setImportSize(value, app.height)

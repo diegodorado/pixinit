@@ -80,11 +80,6 @@ $rail-width: 64px
     overflow: hidden
     > *
       flex: none
-    > .dim
-      flex: 0 1 auto
-      min-width: 0
-      overflow: hidden
-      text-overflow: ellipsis
   button
     &:focus, &:focus-visible
       outline: none
@@ -2036,46 +2031,6 @@ input.nameField
       font-size: 48px
       opacity: 0.6
 
-// the controls, under their button in the bar
-.modal .dialog.play
-  #playKeysBtn
-    width: 36px
-    padding: 0
-    font-size: 20px
-    &.open
-      background: #333
-  .keysPane
-    position: absolute
-    top: calc(100% + 8px)
-    left: 0
-    z-index: 10
-    width: 340px
-    padding: 14px 16px
-    background: #111
-    border: 1px solid #fafafa
-    white-space: normal
-    &[hidden]
-      display: none
-    h3
-      margin: 0 0 6px
-      font-size: 13px
-      font-weight: normal
-      opacity: 0.6
-    dl
-      display: grid
-      grid-template-columns: 64px 1fr
-      gap: 4px 12px
-      margin: 0 0 12px
-      font-size: 14px
-    dt
-      opacity: 0.8
-    dd
-      margin: 0
-    .note
-      margin: 0
-      font-size: 13px
-      opacity: 0.6
-
 // full screen: the game alone while it plays
 .modal .dialog.play.full
   width: 100vw
@@ -2485,11 +2440,27 @@ input.nameField
     white-space: normal
     &[hidden]
       display: none
+  // only where the size is picked too: Play
+  .sizes
+    padding: 8px 16px 12px
+    margin-bottom: 6px
+    border-bottom: 1px solid #333
+    .head
+      display: flex
+      justify-content: space-between
+      margin-bottom: 8px
+    .facts
+      color: #aaa
+  .params.ratio
+    padding-bottom: 6px
+    margin-bottom: 6px
+    border-bottom: 1px solid #333
   .presets
+    padding: 8px 16px
+  .presets, .choices4
     display: grid
     grid-template-columns: repeat(4, 1fr)
     gap: 6px
-    padding: 8px 16px
     button
       height: 32px
       padding: 0
@@ -2508,7 +2479,7 @@ input.nameField
         opacity: 0.35
         cursor: default
   // the row the keys change
-  .presets.active, .params li.active
+  .sizes.active, .presets.active, .params li.active
     background: #333
   .params
     margin: 0
@@ -2533,3 +2504,77 @@ input.nameField
       text-align: right
       font-size: 13px
       opacity: 0.7
+
+// a view's keys, under its bar's ? (src/keys-help.ts)
+.keysHelp
+  position: relative
+  > button
+    display: flex
+    align-items: center
+    justify-content: center
+    width: 36px
+    height: 32px
+    padding: 0
+    border: 1px solid #555
+    background: #111
+    color: #fafafa
+    font-size: 20px
+    cursor: pointer
+    &:hover, &.open
+      background: #333
+    &:focus, &:focus-visible
+      outline: none
+  .keysPane
+    position: absolute
+    top: calc(100% + 8px)
+    right: 0
+    z-index: 2000
+    width: 360px
+    max-height: calc(100vh - 80px)
+    overflow-y: auto
+    box-sizing: border-box
+    padding: 14px 16px
+    background: #111
+    border: 1px solid #fafafa
+    color: #fafafa
+    white-space: normal
+    &[hidden]
+      display: none
+    h3
+      margin: 0 0 6px
+      font-size: 13px
+      font-weight: normal
+      opacity: 0.6
+    dl
+      display: grid
+      grid-template-columns: 64px 1fr
+      gap: 4px 12px
+      margin: 0
+      font-size: 14px
+      & + h3
+        margin-top: 12px
+    dt
+      opacity: 0.8
+    dd
+      margin: 0
+    .note
+      margin: 12px 0 0
+      font-size: 13px
+      opacity: 0.6
+
+// Edit in full screen: the pattern and the rail; left still, only the pattern
+.appBar button.act[hidden]
+  display: none
+html.full
+  .appBar
+    display: none
+  #workspace, .toolbar.rail
+    top: 0
+  .toolbar.rail, .zoomBar
+    transition: opacity 0.2s
+  // not while a yarn or a pencil size is being picked
+  &.idle:not(:has(.toolbar.rail .picker:not([hidden]), .toolbar.rail .brushMenu:not([hidden])))
+    .toolbar.rail, .zoomBar, #cursor
+      opacity: 0
+    #workspace, #canvas
+      cursor: none

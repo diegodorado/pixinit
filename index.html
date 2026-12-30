@@ -34,7 +34,7 @@
       <!-- the pattern's name, renamed in place -->
       <input id="nameField" class="nameField" aria-label="Pattern name" />
       <div class="anchor">
-        <button id="sizeBtn" class="act sizeBtn" data-tooltip="Size, stitch ratio and crop (R)"></button>
+        <button id="sizeBtn" class="act sizeBtn" data-tooltip="Size and crop (R)"></button>
         <div id="sizePane" class="pane" hidden>
           <div id="sizePresets" class="presets"></div>
           <label class="field">
@@ -46,11 +46,6 @@
             <span>Height</span>
             <input id="heightRange" type="range" step="1" />
             <input id="heightNumber" type="number" step="1" />
-          </label>
-          <label class="field" data-tooltip="Stitch height / width: depends on yarn and gauge">
-            <span>Ratio</span>
-            <input id="aspectRange" type="range" step="0.05" />
-            <input id="aspectNumber" type="number" step="0.05" />
           </label>
           <div id="cropTitle" class="section"></div>
           <label class="field crop">
@@ -79,8 +74,11 @@
       <span class="spacer"></span>
       <!-- the pattern seen in a palette, as in the library; it keeps its yarns (src/palette-menu.ts) -->
       <div id="drawPalette"></div>
-      <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+      <!-- the pattern's stitch ratio, and how the stitches look, everywhere (src/stitch-menu.ts) -->
       <div id="drawStitch"></div>
+      <!-- this view's keys (src/keys-help.ts) -->
+      <div id="drawKeys"></div>
+      <button id="drawFullBtn" class="act" title="Full screen, the pattern and its colors (Shift F)" aria-label="Full screen"><i class="las la-expand"></i></button>
     </header>
 
     <!-- colors and drawing tools, a rail down the left -->
@@ -114,7 +112,7 @@
         <button id="zoomOutBtn" data-tooltip="Zoom out (−)" aria-label="Zoom out"><i class="las la-minus"></i></button>
         <span id="zoomPct" class="pct"></span>
         <button id="zoomInBtn" data-tooltip="Zoom in (+)" aria-label="Zoom in"><i class="las la-plus"></i></button>
-        <button id="zoomFitBtn" data-tooltip="Fit (0)" aria-label="Fit"><i class="las la-expand"></i></button>
+        <button id="zoomFitBtn" data-tooltip="Fit (0)" aria-label="Fit"><i class="las la-crosshairs"></i></button>
       </div>
     </main>
 
@@ -143,11 +141,12 @@
         <header class="viewBar">
           <button id="importCancelBtn" class="back" title="Back, without adding it (Esc)" aria-label="Back"><i class="las la-arrow-left"></i></button>
           <h2 id="importTitle">Picture</h2>
-          <!-- where the picture comes from: a file, or the camera -->
+          <!-- where the picture comes from: a file, or the camera (no titles on what opens a system dialog:
+               a tooltip due while the dialog is up gets stuck over the page) -->
           <div id="pictureSource" class="choices pictureSource">
             <div class="toggle" data-on="file">
-              <button data-source="file" title="Pick an image or a movie (or drop one here)"><i class="las la-file-image"></i> File</button>
-              <button data-source="camera" title="Your camera, live"><i class="las la-camera"></i> Camera</button>
+              <button data-source="file"><i class="las la-file-image"></i> File</button>
+              <button data-source="camera"><i class="las la-camera"></i> Camera</button>
             </div>
           </div>
           <span class="spacer"></span>
@@ -165,8 +164,10 @@
           </div>
           <!-- what it is knitted in: its own colors, yarns of the catalog, a palette (src/palette-menu.ts) -->
           <div id="importPalette"></div>
-          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <!-- the stitch ratio, and how the stitches look, everywhere (src/stitch-menu.ts) -->
           <div id="importStitch"></div>
+          <!-- this view's keys (src/keys-help.ts) -->
+          <div id="importKeys"></div>
           <button id="pictureFullBtn" class="icon" title="Full screen, the picture alone (F)" aria-label="Full screen"><i class="las la-expand"></i></button>
         </header>
         <!-- one preview on the left (the picture after the preprocess, or the stitches knitted), the controls on the right -->
@@ -239,6 +240,8 @@
           <span class="spacer"></span>
           <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
           <div id="yarnsStitch"></div>
+          <!-- this view's keys (src/keys-help.ts) -->
+          <div id="yarnsKeys"></div>
         </header>
         <div class="yarnsBody">
           <section class="yarnsMain">
@@ -291,7 +294,7 @@
             <button id="backupBtn" class="act" title="Your whole library as one file"><i class="las la-archive"></i> Backups <i class="las la-angle-down caret"></i></button>
             <ul id="backupMenu" class="dropdown" role="menu" hidden>
               <li role="menuitem" data-action="exportBackup" title="Every pattern in your library, as one file"><span class="short"><i class="las la-download"></i></span>Export backup</li>
-              <li role="menuitem" data-action="importBackup" title="Add the patterns of a backup to your library"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
+              <li role="menuitem" data-action="importBackup"><span class="short"><i class="las la-upload"></i></span>Import backup</li>
             </ul>
             <input id="backupFile" type="file" accept=".json,application/json" hidden />
           </div>
@@ -300,8 +303,10 @@
           <span class="spacer"></span>
           <!-- the library seen in a palette; the patterns keep their yarns (src/palette-menu.ts) -->
           <div id="homePalette"></div>
-          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <!-- the stitch ratio, and how the stitches look, everywhere (src/stitch-menu.ts) -->
           <div id="homeStitch"></div>
+          <!-- this view's keys (src/keys-help.ts) -->
+          <div id="homeKeys"></div>
           <button id="libFullBtn" class="icon" title="Slideshow, full screen (F)" aria-label="Slideshow"><i class="las la-expand"></i></button>
         </header>
         <div class="libBody">
@@ -341,40 +346,14 @@
           <!-- pausing is capturing: the timeline, the crop, the width, into the library -->
           <button id="playPauseBtn"></button>
           <button id="playSoundBtn" class="icon" title="Sound on and off (M)"></button>
-          <!-- the controls, under their button -->
-          <div class="anchor">
-            <button id="playKeysBtn" class="icon" title="Controls"><i class="las la-keyboard"></i></button>
-            <div id="playKeys" class="keysPane" hidden>
-              <h3>Game Boy</h3>
-              <dl>
-                <dt>Arrows</dt><dd>D-pad</dd>
-                <dt>X</dt><dd>A</dd>
-                <dt>Z</dt><dd>B</dd>
-                <dt>Enter</dt><dd>Start</dd>
-                <dt>Shift</dt><dd>Select</dd>
-              </dl>
-              <h3>Here</h3>
-              <dl>
-                <dt>Space</dt><dd>Pause to capture, play on</dd>
-                <dt>Wheel</dt><dd>Crop closer or wider, at the pointer (or pinch; drag moves it, double click: all)</dd>
-                <dt>← →</dt><dd>Paused: a frame back and on (Shift: ten)</dd>
-                <dt>Enter</dt><dd>Paused: add to the library</dd>
-                <dt>M</dt><dd>Sound on and off</dd>
-                <dt>F</dt><dd>Full screen</dd>
-                <dt>S P</dt><dd>Stitch, palette</dd>
-                <dt>Esc</dt><dd>Paused: play on. Playing: quit, back to the games</dd>
-              </dl>
-              <p class="note">A gamepad works too: its buttons as a Game Boy's, its top button pauses.</p>
-            </div>
-          </div>
           <span id="playNote" class="playNote" role="status"></span>
           <span class="spacer"></span>
-          <!-- how many stitches the screen is knitted in -->
-          <div id="playRes"></div>
           <!-- what the 4 shades are knitted in: your yarns, or a palette (src/palette-menu.ts) -->
           <div id="playPalette"></div>
-          <!-- how the stitches look, everywhere (src/stitch-menu.ts) -->
+          <!-- how many stitches the screen is knitted in, and how they look, everywhere (src/stitch-menu.ts) -->
           <div id="playStitch"></div>
+          <!-- this view's keys (src/keys-help.ts) -->
+          <div id="playKeys"></div>
           <button id="playFullBtn" class="icon"></button>
         </header>
         <div class="playBody">
@@ -433,6 +412,9 @@
           <h2>Machine</h2>
           <!-- the machine's last message: progress, what to do next, errors -->
           <p id="machineMsg" class="machineMsg" role="status"></p>
+          <span class="spacer"></span>
+          <!-- this view's keys (src/keys-help.ts) -->
+          <div id="machineKeys"></div>
         </header>
         <!-- which machine: placed at the top of the Connection panel each time it is drawn -->
         <label id="machineField" class="machineField"><span>Machine</span><select class="machinePick" aria-label="Machine"></select></label>

@@ -1,4 +1,4 @@
-// The size pane: width, height, stitch ratio and crop, applied as they change. Everything is
+// The size pane: width, height and crop, applied as they change. Everything is
 // computed from the pattern as it was when the pane opened, so going down and back up loses
 // nothing; closing it (its button, a press elsewhere, Escape, Enter) keeps the result as one undo
 // step. The keys work it as the stitch panel: up and down go over the rows, left and right change one.
@@ -9,7 +9,7 @@
 
 import { rowKeys } from './menu-keys.ts'
 import type { Held } from './import-image.ts'
-import { cropCells, type Crop, MAX_ASPECT, MAX_HEIGHT, MAX_WIDTH, MIN_ASPECT, MIN_SIZE, NO_CROP } from './pattern.ts'
+import { cropCells, type Crop, MAX_HEIGHT, MAX_WIDTH, MIN_SIZE, NO_CROP } from './pattern.ts'
 import { $, clamp } from './util.ts'
 
 /** A pattern's stitches and size. */
@@ -17,20 +17,17 @@ export interface Sized {
   cells: Uint8Array
   width: number
   height: number
-  aspect: number
 }
 
 /** What the pane reads and changes of the app; `S` is the app's undo snapshot. */
 export interface SizeHost<S> {
   readonly width: number
   readonly height: number
-  readonly aspect: number
   readonly cells: Uint8Array
   /** The imported picture, if one is held: the crop frames it. */
   readonly held: Held | null
   /** Resize to w x h, resampling `from` (by default the current pattern), or redrawn from the held picture. */
-  setCanvasSize(w: number, h: number, from?: Omit<Sized, 'aspect'>): void
-  setAspect(a: number): void
+  setCanvasSize(w: number, h: number, from?: Sized): void
   closeThreadPicker(): void
   snapshot(): S
   /** The pane's change was applied: `before` is its one undo step. */
@@ -57,8 +54,6 @@ export function createSizePane<S>(app: SizeHost<S>) {
   const heightRange = $<HTMLInputElement>('heightRange')
   const widthNumber = $<HTMLInputElement>('widthNumber')
   const heightNumber = $<HTMLInputElement>('heightNumber')
-  const aspectRange = $<HTMLInputElement>('aspectRange')
-  const aspectNumber = $<HTMLInputElement>('aspectNumber')
 
   const SIDES = ['top', 'left', 'right', 'bottom'] as const
   /** Image crop: keep at least this percent of the image on each axis. */
@@ -101,11 +96,10 @@ export function createSizePane<S>(app: SizeHost<S>) {
     markPreset(sizePresets, app.width, app.height)
     widthRange.value = widthNumber.value = `${app.width}`
     heightRange.value = heightNumber.value = `${app.height}`
-    aspectRange.value = aspectNumber.value = `${app.aspect}`
     SIDES.forEach((side, i) => (cropRanges[i].value = cropNumbers[i].value = `${paneCrop[side]}`))
   }
 
-  /** What an arrow changes, a stitch, a percent or a hundredth with Shift. */
+  /** What an arrow changes, a stitch or a percent with Shift. */
   const STEP = 5
   const change = (row: number, by: 1 | -1, fine: boolean) => {
     const d = by * (fine ? 1 : STEP)
@@ -116,12 +110,11 @@ export function createSizePane<S>(app: SizeHost<S>) {
       if (next) previewSize(next, next)
     } else if (row === 1) previewSize(app.width + d, app.height)
     else if (row === 2) previewSize(app.width, app.height + d)
-    else if (row === 3) previewAspect(app.aspect + d / 100)
-    else previewCrop(SIDES[row - 4], paneCrop[SIDES[row - 4]] + d)
+    else previewCrop(SIDES[row - 3], paneCrop[SIDES[row - 3]] + d)
     showSizeValues()
   }
-  /** What the up and down keys go over: the presets, width, height, ratio, and the crop's sides. */
-  const rows = [sizePresets, ...[widthRange, heightRange, aspectRange, ...cropRanges].map((r) => r.closest('label')!)]
+  /** What the up and down keys go over: the presets, width, height, and the crop's sides. */
+  const rows = [sizePresets, ...[widthRange, heightRange, ...cropRanges].map((r) => r.closest('label')!)]
   const light = rowKeys(sizePane, rows, change, () => closeKeeping())
 
   const openSizePane = () => {
@@ -130,7 +123,6 @@ export function createSizePane<S>(app: SizeHost<S>) {
       cells: app.cells,
       width: app.width,
       height: app.height,
-      aspect: app.aspect,
       imageCrop: app.held ? { ...app.held.crop } : null,
       before: app.snapshot(),
     }
@@ -165,11 +157,6 @@ export function createSizePane<S>(app: SizeHost<S>) {
     if (w !== app.width || h !== app.height) applyPane(w, h)
   }
 
-  const previewAspect = (a: number) => {
-    if (!sizeStart || !Number.isFinite(a)) return
-    app.setAspect(clamp(Math.round(a * 100) / 100, MIN_ASPECT, MAX_ASPECT))
-  }
-
   const previewCrop = (side: (typeof SIDES)[number], value: number) => {
     if (!sizeStart || !Number.isFinite(value)) return
     const opposite = ({ top: 'bottom', bottom: 'top', left: 'right', right: 'left' } as const)[side]
@@ -199,8 +186,7 @@ export function createSizePane<S>(app: SizeHost<S>) {
     const cropChanged = app.held
       ? SIDES.some((s) => app.held!.crop[s] !== start.imageCrop?.[s])
       : SIDES.some((s) => paneCrop[s] !== 0)
-    const changed =
-      app.width !== start.width || app.height !== start.height || app.aspect !== start.aspect || cropChanged
+    const changed = app.width !== start.width || app.height !== start.height || cropChanged
     closeSizePane()
     if (changed) {
       app.committed(start.before)
@@ -213,18 +199,6 @@ export function createSizePane<S>(app: SizeHost<S>) {
   for (const input of [widthRange, heightRange, widthNumber, heightNumber]) input.min = `${MIN_SIZE}`
   widthNumber.max = `${MAX_WIDTH}`
   heightNumber.max = `${MAX_HEIGHT}`
-  for (const input of [aspectRange, aspectNumber]) {
-    input.min = `${MIN_ASPECT}`
-    input.max = `${MAX_ASPECT}`
-  }
-  aspectRange.addEventListener('input', () => {
-    previewAspect(Number(aspectRange.value))
-    aspectNumber.value = `${app.aspect}`
-  })
-  aspectNumber.addEventListener('change', () => {
-    previewAspect(Number(aspectNumber.value))
-    showSizeValues()
-  })
   sizeBtn.addEventListener('click', (e) => {
     e.stopPropagation()
     if (sizeStart) closeKeeping()
@@ -279,7 +253,7 @@ export function createSizePane<S>(app: SizeHost<S>) {
       showSizeValues()
     })
   })
-  for (const n of [widthNumber, heightNumber, aspectNumber, ...cropNumbers])
+  for (const n of [widthNumber, heightNumber, ...cropNumbers])
     n.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         n.dispatchEvent(new Event('change'))

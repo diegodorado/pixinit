@@ -19,6 +19,8 @@ export interface LibraryViewHost {
   current(): string | null
   /** A pattern selected: it becomes the canvas's (shown, not changed). */
   show(id: string): void
+  /** Its stitch ratio, as it's being changed. */
+  aspect(): number
   /** Open a pattern on the canvas and go draw. */
   edit(id: string): void
   /** The yarns you have. */
@@ -90,7 +92,8 @@ export function createLibraryView(host: LibraryViewHost) {
     const W = stage.clientWidth
     const H = stage.clientHeight
     if (!W || !H) return
-    const { width, height, aspect } = it.state
+    const { width, height } = it.state
+    const aspect = host.aspect()
     const margin = full.isOn ? 0 : MARGIN
     const fit = Math.min((W - 2 * margin) / width, (H - 2 * margin) / (height * aspect))
     const w = width * fit * zoom
@@ -118,7 +121,8 @@ export function createLibraryView(host: LibraryViewHost) {
       factsEl.innerHTML = yarnsEl.innerHTML = ''
       return
     }
-    const { width, height, aspect } = it.state
+    const { width, height } = it.state
+    const aspect = host.aspect()
     factsEl.innerHTML = `
       <dl>
         <dt>Size</dt><dd>${width} × ${height} stitches</dd>
@@ -459,6 +463,12 @@ export function createLibraryView(host: LibraryViewHost) {
   return {
     open,
     close,
+    /** The stitch ratio of the one selected changed. */
+    ratioChanged: () => {
+      if (modal.hidden) return
+      showInfo()
+      draw()
+    },
     get isOpen() {
       return !modal.hidden
     },
